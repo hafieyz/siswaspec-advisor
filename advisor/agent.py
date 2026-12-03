@@ -225,6 +225,26 @@ def frontend_add_to_compare(state: RunState, args: dict) -> tuple[Optional[dict]
     return ({'listing': _card(state, x, a['scored'] if a else None)}, {'added': lid})
 
 
+def quick_match(data: CatalogData, category: str, budget: float, preference: Optional[str]) -> dict:
+    """GET /match: the site's Quick Match, with no model involved.
+
+    The same ranking.search the AI's search_laptops uses, returned as the same
+    cards the chat shows, so Quick Match and the AI agree for the same course,
+    budget and priority (UI/UX spec, Phase 3a). Callers validate the inputs.
+    """
+    state = RunState(data=data, last_search={'category': category, 'budgetRm': budget})
+    res = ranking.search(data, category, budget, preference)
+    out = {'category': category, 'budgetRm': budget, 'preference': preference,
+           'pricesAsOf': data.prices_as_of, 'nothingFits': res.nothing_fits,
+           'listings': [_card(state, s.listing, s) for s in res.results]}
+    if res.nothing_fits and res.cheapest_meeting_specs:
+        c = res.cheapest_meeting_specs
+        out['cheapestMeetingMinimum'] = _card(state, c.listing, c, over_budget=True)
+    else:
+        out['cheapestMeetingMinimum'] = None
+    return out
+
+
 SERVER_TOOLS = {'get_course_requirements': tool_get_course_requirements,
                 'search_laptops': tool_search_laptops}
 CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'add_to_compare': frontend_add_to_compare}
