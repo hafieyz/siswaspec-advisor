@@ -66,7 +66,8 @@ def test_nothing_fits_offers_the_cheapest_laptop_that_really_meets_the_minimum()
 def test_unknown_parts_pass_but_rank_below_known_ones():
     # "i7" with no generation and "NVIDIA (unspecified)" can't be placed. They
     # aren't rejected, but they earn no CPU/GPU credit.
-    vague = L('vague', 'Gaming laptop i7 NVIDIA 16GB 512GB', 3899, 16, 512, 'i7', 'NVIDIA (unspecified)', 'windows')
+    # (A brand is in the title: a no-name laptop with an unknown CPU is out.)
+    vague = L('vague', 'MSI Gaming laptop i7 NVIDIA 16GB 512GB', 3899, 16, 512, 'i7', 'NVIDIA (unspecified)', 'windows')
     r = search([vague, CYBORG], 'Architecture', 5000)
     assert ids(r) == ['cyborg', 'vague']
 
@@ -93,3 +94,43 @@ def test_unbranded_listings_with_identical_specs_count_as_one_laptop():
     one = L('u1', '【Three-year warranty】NEW Core i9-8950HK 16GB 1TB', 1017, 16, 1024, 'i9-8950HK', None, 'windows')
     two = L('u2', '2026 15.6" Portable Laptop Intel Core i9-8950HK 16GB 1TB', 1090, 16, 1024, 'i9-8950HK', None, 'windows')
     assert len(ids(search([one, two], 'CS', 3000))) == 1
+
+
+# 2026-12-03: no-name "NEW Core i9-8950HK" laptops at ~RM1000 ranked first for
+# Health-Medicine and Business-Humanities, ahead of real refurbished EliteBooks.
+# A CPU claim in a title we can't tie to a laptop brand is unverified: it
+# counts as "basic" at most.
+NONAME_I9 = L('noname-i9', '【Three-year warranty】NEW Core i9-8950HK (6-core CPU) laptop 16GB RAM 1TB SSD', 1017,
+              16, 1024, 'i9-8950HK', None, 'windows', rating=4.9, sold=40)
+NONAME_VAGUE_I9 = L('noname-core-i9', '【3-Year-Warranty】New 15.6" Intel Core i9 Gaming Laptop 16GB RAM 1TB SSD', 1255,
+                    16, 1024, 'Core i9', None, 'windows', rating=4.9, sold=40)
+ELITEBOOK = L('elitebook', 'FREE 🎁 [R] HP EliteBook ProBook Laptops 840 640 G9 Core i7 12th Gen 16GB 512GB', 1099,
+              16, 512, 'i7 12th Gen', None, 'windows', rating=4.8, sold=30, display='HP EliteBook ProBook')
+
+
+def test_a_noname_i9_does_not_outrank_a_known_laptop():
+    for category in ('Health-Medicine', 'Business-Humanities', 'CS'):
+        r = search([NONAME_I9, NONAME_VAGUE_I9, ELITEBOOK], category, 2500)
+        assert ids(r)[0] == 'elitebook', category
+
+
+def test_noname_cpu_claims_cannot_pass_a_capable_floor():
+    # Architecture needs a "capable" CPU; a no-name i9 claim doesn't prove one.
+    gpu = L('noname-rtx', '2026 NEW Gaming Laptop Core i9-12900H RTX 3060 16GB 1TB', 2500,
+            16, 1024, 'i9-12900H', 'RTX 3060 6GB', 'windows')
+    assert ids(search([gpu, CYBORG], 'Architecture', 5000)) == ['cyborg']
+
+
+def test_a_brand_in_the_title_counts_without_a_clean_name():
+    # Spec extraction found no model line, but "MSI" is in the title.
+    msi = L('msi', 'MSI Gaming Laptop Intel Core i5-13420H RTX 3050 4GB 16GB RAM 512GB SSD', 4200,
+            16, 512, 'i5-13420H', 'RTX 3050 4GB', 'windows')
+    assert ids(search([msi], 'Architecture', 5000)) == ['msi']
+
+
+def test_a_noname_laptop_with_an_unknown_cpu_is_not_recommended():
+    # Title claims "i9-8950hk i7"; extraction kept "i7", which can't be placed.
+    vague = L('noname-i7', '【Three-year warranty】15.6" Intel Core i9-8950hk i7 Laptop 16GB 1TB SSD', 1088,
+              16, 1024, 'i7', None, 'windows')
+    branded_vague = L('hp-i7', 'HP Laptop i7 16GB 1TB', 1500, 16, 1024, 'i7', None, 'windows')
+    assert ids(search([vague, branded_vague], 'Health-Medicine', 2500)) == ['hp-i7']

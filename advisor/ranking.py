@@ -14,6 +14,8 @@ the prompt:
     one (an MX330 is "discrete" but nowhere near 4GB VRAM)
   - one result per laptop, so the same model from three shops can't fill
     every slot
+  - no trusting a CPU claim from a laptop we can't tie to a brand: a no-name
+    "NEW Core i9" at RM1000 counts as a "basic" CPU at most
 
 The affiliate commission rate is not part of Listing at all, so it cannot leak
 into ranking by accident.
@@ -46,6 +48,34 @@ DEFAULT_CPU_FLOOR = 1
 GPU_FLOOR_WHEN_REQUIRED = 1
 
 _CPU_CREDIT = {0: 0.0, 1: 1 / 3, 2: 2 / 3, 3: 1.0}
+
+# A listing is "known" when spec extraction gave it a clean product name, or
+# its title names a laptop brand or product line. Anything else is a no-name
+# laptop, and the CPU in its title is the seller's claim, not a fact: the
+# 2026-12-03 catalog had seven of them selling a "NEW Core i9-8950HK" (a 2018
+# chip) or a bare "Core i9" for RM1000-2400. Their CPU counts as "basic" at most,
+# and one we can't even identify ("i7") counts as "entry": with no brand and no
+# known CPU, nothing about the laptop is verified, so it is never recommended.
+KNOWN_BRAND = re.compile(
+    r'\b(asus|acer|lenovo|hp|dell|msi|apple|macbook|huawei|honor|samsung|microsoft|surface|'
+    r'gigabyte|aorus|razer|lg|toshiba|dynabook|fujitsu|panasonic|xiaomi|redmi|infinix|'
+    r'avita|axioo|chuwi|alienware|thinkpad|thinkbook|ideapad|legion|yoga|loq|vivobook|zenbook|'
+    r'expertbook|rog|tuf|aspire|nitro|predator|swift|travelmate|pavilion|victus|omen|envy|'
+    r'elitebook|probook|zbook|spectre|inspiron|latitude|vostro|xps|precision|katana|cyborg|'
+    r'stealth|modern|prestige|matebook|galaxy book)\b', re.I)
+UNKNOWN_BRAND_CPU_CAP = 1
+
+
+def known_brand(listing: Listing) -> bool:
+    return bool(listing.display_name) or bool(KNOWN_BRAND.search(listing.name))
+
+
+def effective_cpu_level(listing: Listing) -> Optional[int]:
+    """cpu_level, capped at "basic" for a no-name laptop's claimed CPU."""
+    level = cpu_level(listing.cpu)
+    if known_brand(listing):
+        return level
+    return 0 if level is None else min(level, UNKNOWN_BRAND_CPU_CAP)
 _GPU_CREDIT = {0: 0.0, 1: 0.5, 2: 1.0}
 
 
@@ -54,13 +84,14 @@ def cpu_floor(category: str) -> int:
 
 
 def meets_cpu(listing: Listing, req: Requirement) -> bool:
-    """Fails only when the CPU is KNOWN to be below the floor.
+    """Fails only when the CPU is KNOWN to be below the floor (for a no-name
+    laptop, see effective_cpu_level).
 
     A vague string ("i7", "Core i5") can't be placed, and rejecting all of them
     would drop a fifth of the catalog. Instead an unknown CPU passes the filter
     but earns no CPU headroom, so it ranks below laptops whose CPU is known.
     """
-    level = cpu_level(listing.cpu)
+    level = effective_cpu_level(listing)
     return level is None or level >= cpu_floor(req.category)
 
 
@@ -117,7 +148,7 @@ def matching_reviews(listing: Listing, reviews: list[Review]) -> list[Review]:
 
 
 def _cpu_credit(listing: Listing) -> float:
-    return _CPU_CREDIT.get(cpu_level(listing.cpu), 0.0)
+    return _CPU_CREDIT.get(effective_cpu_level(listing), 0.0)
 
 
 def _gpu_credit(listing: Listing) -> float:
