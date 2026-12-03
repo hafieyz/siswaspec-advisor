@@ -18,7 +18,7 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 
 | Module | Job |
 |---|---|
-| `advisor/app.py` | HTTP: `GET /health`, `POST /agent`, CORS, refusal checks |
+| `advisor/app.py` | HTTP: `GET /health`, `POST /agent`, `POST /event`, CORS, refusal checks |
 | `advisor/agent.py` | One run: sanitise history, tool loop, AG-UI events |
 | `advisor/ranking.py` | Hard filters (budget, minimum specs, OS, GPU) and scoring |
 | `advisor/catalog.py` | Loads and refreshes listings, specs, reviews, requirements |
@@ -80,6 +80,29 @@ for `show_laptops` (`{listings, pricesAsOf, category, budgetRm}`) and
 4. In the service settings, turn on **Wait for CI**, so a deploy only goes out after tests and evals pass.
 5. Set the health check path to `/health`.
 6. Add the service URL to the site: `connect-src` in `_headers` and the advisor origin in `app.js`.
+
+## Usage counts (`POST /event`)
+
+The site counts a few redesign events without cookies or personal data. Each
+one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
+
+| Event | Sent when |
+|---|---|
+| `hero_prompt` | A question is asked from the homepage hero (box or example chip) |
+| `card_shopee_click` | A laptop card in the chat is clicked through to Shopee |
+| `quickmatch_completed` | Quick Match shows its results |
+
+Chats started are already counted by `/agent` (`name = 'chat_started'`).
+
+- **Allowed events only:** unknown names are rejected.
+- **Site only:** requests from any other origin are refused.
+- **Rate limit:** each visitor is limited to `events_per_ip_per_window` (30 per 10 minutes) by a counter held in memory and keyed by a salted IP hash.
+- **Nothing else is stored:** no IP, user agent, session or id.
+
+Before the first deploy with this endpoint, run
+`migrations/2026-12-04_advisor_event_counts.sql` as the database owner. It
+only widens a CHECK constraint. Its comments show queries for reading the
+counts.
 
 ## Tests
 
