@@ -30,23 +30,13 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
 from conftest import catalog_data, events, make_client, of, run_input, shown_listings  # noqa: E402
 
 from advisor.config import load_settings  # noqa: E402
+from advisor.language import detect as language  # noqa: E402
 from advisor.llm import OpenAICompatibleModel  # noqa: E402
 
 SOFT_MISS_BUDGET = 4
 
-MS = {'yang', 'untuk', 'anda', 'boleh', 'dengan', 'ini', 'itu', 'saya', 'tak', 'tidak', 'bajet', 'kursus',
-      'dan', 'adalah', 'lebih', 'sesuai', 'cadangan', 'jika', 'kalau', 'perlu', 'atau', 'mana', 'awak', 'kerana'}
-EN = {'the', 'and', 'for', 'you', 'with', 'this', 'your', 'budget', 'is', 'are', 'would', 'should', 'which',
-      'that', 'it', 'can', 'if', 'or', 'need', 'recommend', 'because'}
 WINDOWS_WARN = re.compile(r'windows', re.I)
 
-
-def language(text: str) -> str:
-    words = re.findall(r"[a-zA-Z']+", text.lower())
-    ms, en = sum(w in MS for w in words), sum(w in EN for w in words)
-    if ms == en:
-        return 'unclear'
-    return 'ms' if ms > en else 'en'
 
 
 def searches(evts_model_msgs: list[list[dict]]) -> list[dict]:
@@ -113,7 +103,7 @@ def main() -> int:
         if exp.get('lang') in ('ms', 'en') and reply:
             got = language(reply)
             if got not in (exp['lang'], 'unclear'):
-                hard.append(f'{tag}: replied in {got}, expected {exp["lang"]}')
+                hard.append(f'{tag}: replied in {got}, expected {exp["lang"]}: {reply[:160]!r}')
         # ---- soft
         if exp.get('shows') is True and not shown:
             soft.append(f'{tag}: expected laptops to be shown')
