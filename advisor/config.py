@@ -1,0 +1,88 @@
+"""All configuration comes from environment variables, read once at startup.
+
+Secrets (API keys, the database URL, the IP-hash salt) live only in Railway's
+environment, never in the repo.
+"""
+import os
+from dataclasses import dataclass, field
+
+
+def _env(name: str, default: str = '') -> str:
+    return os.environ.get(name, default).strip()
+
+
+def _float(name: str, default: float) -> float:
+    try:
+        return float(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(_env(name, str(default)))
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """One OpenAI-compatible chat model. Switching provider is a config change."""
+    base_url: str
+    model: str
+    api_key: str
+    # USD per million tokens, used to keep the daily spend total.
+    usd_per_m_input: float
+    usd_per_m_output: float
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.base_url and self.model and self.api_key)
+
+
+@dataclass(frozen=True)
+class Settings:
+    primary: ModelConfig
+    backup: ModelConfig
+    allowed_origins: list[str]
+    site_base: str
+    api_base: str
+    database_url: str
+    ip_hash_salt: str
+    messages_per_ip_per_day: int = 30
+    max_message_chars: int = 500
+    daily_cap_usd: float = 3.0
+    history_window: int = 12
+    max_tool_rounds: int = 5
+    catalog_refresh_seconds: int = 3600
+    llm_timeout_seconds: float = 45.0
+    extra: dict = field(default_factory=dict)
+
+
+def load_settings() -> Settings:
+    return Settings(
+        primary=ModelConfig(
+            base_url=_env('PRIMARY_BASE_URL', 'https://api.deepseek.com'),
+            model=_env('PRIMARY_MODEL', 'deepseek-v4-flash'),
+            api_key=_env('PRIMARY_API_KEY'),
+            usd_per_m_input=_float('PRIMARY_USD_PER_M_INPUT', 0.14),
+            usd_per_m_output=_float('PRIMARY_USD_PER_M_OUTPUT', 0.28),
+        ),
+        backup=ModelConfig(
+            base_url=_env('BACKUP_BASE_URL'),
+            model=_env('BACKUP_MODEL'),
+            api_key=_env('BACKUP_API_KEY'),
+            usd_per_m_input=_float('BACKUP_USD_PER_M_INPUT', 0.0),
+            usd_per_m_output=_float('BACKUP_USD_PER_M_OUTPUT', 0.0),
+        ),
+        allowed_origins=[o.strip() for o in
+                         _env('ADVISOR_ALLOWED_ORIGINS', 'https://siswaspec.netlify.app').split(',')
+                         if o.strip()],
+        site_base=_env('SITE_BASE', 'https://siswaspec.netlify.app').rstrip('/'),
+        api_base=_env('API_BASE', 'https://api-production-60dc.up.railway.app').rstrip('/'),
+        database_url=_env('DATABASE_URL'),
+        ip_hash_salt=_env('IP_HASH_SALT'),
+        messages_per_ip_per_day=_int('MESSAGES_PER_IP_PER_DAY', 30),
+        max_message_chars=_int('MAX_MESSAGE_CHARS', 500),
+        daily_cap_usd=_float('DAILY_CAP_USD', 3.0),
+    )

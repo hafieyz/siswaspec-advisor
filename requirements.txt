@@ -1,0 +1,6 @@
+ag-ui-protocol==1.0.0
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+httpx==0.29.0
+openai==3.62.2
+psycopg[binary,pool]==3.3.9

@@ -1,0 +1,216 @@
+"""The advisor's read-only view of SiswaSpecs data.
+
+Four sources, all owned elsewhere (spec Q20: one source of truth, no copies in
+this repo):
+  - listings:     <site>/data/models.json        (Shopee refresh job)
+  - specs:        <site>/data/model-specs.json   (spec-extraction workflow)
+  - reviews:      <api>/api/submissions          (siswaspec-api)
+  - requirements: <api>/api/course-requirements  (siswaspec-api)
+
+Everything is held in memory and refreshed hourly. A failed refresh keeps the
+last good copy, so a flaky source degrades freshness, not availability.
+
+All of this text is third-party data. Nothing here is ever treated as an
+instruction; it is only filtered, scored and passed on as data.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable, Optional
+
+import httpx
+
+log = logging.getLogger('advisor.catalog')
+
+OS_VALUES = ('windows', 'macos', 'chromeos', 'linux')
+
+
+@dataclass(frozen=True)
+class Listing:
+    id: str
+    name: str
+    price_rm: float
+    url: Optional[str]
+    image_hash: Optional[str]
+    rating_star: Optional[float]
+    sold: Optional[int]
+    shop_name: Optional[str]
+    ram_gb: Optional[int]
+    storage_gb: Optional[int]
+    cpu: Optional[str]
+    gpu: Optional[str]
+    os: Optional[str]
+    multi_variant: bool
+
+    @property
+    def usable(self) -> bool:
+        """Spec Q12: listings without clear RAM or CPU are never recommended."""
+        return bool(self.ram_gb and self.cpu)
+
+    @property
+    def apple_silicon(self) -> bool:
+        return self.os == 'macos' and bool(re.search(r'\bM\d\b', self.cpu or ''))
+
+
+@dataclass(frozen=True)
+class Review:
+    laptop_brand: str
+    laptop_model: str
+    course_category: str
+    rating: int
+    review_text: str
+    university: str
+
+
+@dataclass(frozen=True)
+class Requirement:
+    category: str
+    min_ram_gb: int
+    needs_discrete_gpu: bool
+    min_storage_gb: int
+    description: str
+    typical_software: tuple[str, ...]
+    supported_os: tuple[str, ...]
+
+
+@dataclass
+class CatalogData:
+    listings: dict[str, Listing] = field(default_factory=dict)
+    reviews: list[Review] = field(default_factory=list)
+    requirements: dict[str, Requirement] = field(default_factory=dict)
+    image_base: str = ''
+    prices_as_of: Optional[str] = None
+
+
+def _num(v, cast):
+    try:
+        return cast(v) if v is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
+                  requirements: list) -> CatalogData:
+    """Pure: raw JSON documents in, validated catalog out. Bad rows are skipped."""
+    specs = (specs_doc or {}).get('specs') or {}
+    listings: dict[str, Listing] = {}
+    for m in (models_doc or {}).get('models') or []:
+        if not isinstance(m, dict):
+            continue
+        lid, name, price = m.get('id'), m.get('name'), _num(m.get('priceRm'), float)
+        if not (isinstance(lid, str) and lid and isinstance(name, str) and name and price and price > 0):
+            continue
+        s = specs.get(lid) or {}
+        os_ = s.get('os') if s.get('os') in OS_VALUES else None
+        url = m.get('url') if isinstance(m.get('url'), str) and m['url'].startswith('https://') else None
+        listings[lid] = Listing(
+            id=lid, name=name, price_rm=price, url=url,
+            image_hash=m.get('imageHash') if isinstance(m.get('imageHash'), str) else None,
+            rating_star=_num(m.get('ratingStar'), float), sold=_num(m.get('sold'), int),
+            shop_name=m.get('shopName') if isinstance(m.get('shopName'), str) else None,
+            ram_gb=_num(s.get('ramGb'), int), storage_gb=_num(s.get('storageGb'), int),
+            cpu=s.get('cpu') if isinstance(s.get('cpu'), str) else None,
+            gpu=s.get('gpu') if isinstance(s.get('gpu'), str) else None,
+            os=os_, multi_variant=s.get('multiVariant') is True,
+        )
+
+    reviews = []
+    for r in submissions or []:
+        try:
+            reviews.append(Review(
+                laptop_brand=str(r['laptopBrand']), laptop_model=str(r['laptopModel']),
+                course_category=str(r['courseCategory']), rating=int(r['rating']),
+                review_text=str(r.get('reviewText') or '')[:400],
+                university=str(r.get('university') or ''),
+            ))
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    reqs: dict[str, Requirement] = {}
+    for q in requirements or []:
+        try:
+            os_list = tuple(o for o in q.get('supportedOs') or ['windows', 'macos'] if o in OS_VALUES)
+            reqs[str(q['category'])] = Requirement(
+                category=str(q['category']), min_ram_gb=int(q['minRamGb']),
+                needs_discrete_gpu=bool(q['needsDiscreteGpu']), min_storage_gb=int(q['minStorageGb']),
+                description=str(q.get('description') or ''),
+                typical_software=tuple(str(x) for x in q.get('typicalSoftware') or []),
+                supported_os=os_list or ('windows', 'macos'),
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    return CatalogData(
+        listings=listings, reviews=reviews, requirements=reqs,
+        image_base=str((models_doc or {}).get('image_base') or ''),
+        prices_as_of=(models_doc or {}).get('generated_at'),
+    )
+
+
+Fetcher = Callable[[], Awaitable[CatalogData]]
+
+
+def http_fetcher(site_base: str, api_base: str, timeout: float = 20.0) -> Fetcher:
+    async def fetch() -> CatalogData:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            async def get(url, default):
+                try:
+                    r = await client.get(url)
+                    r.raise_for_status()
+                    return r.json()
+                except Exception as err:  # one source failing must not sink the rest
+                    log.warning('catalog source failed: %s (%s)', url, type(err).__name__)
+                    return default
+            models, specs, subs, reqs = await asyncio.gather(
+                get(f'{site_base}/data/models.json', None),
+                get(f'{site_base}/data/model-specs.json', {}),
+                get(f'{api_base}/api/submissions', []),
+                get(f'{api_base}/api/course-requirements', []),
+            )
+            if models is None:
+                raise RuntimeError('models.json unavailable')
+            return build_catalog(models, specs, subs, reqs)
+    return fetch
+
+
+class Catalog:
+    """Holds the current CatalogData and refreshes it on a schedule."""
+
+    def __init__(self, fetcher: Fetcher, refresh_seconds: int = 3600):
+        self._fetch = fetcher
+        self._refresh_seconds = refresh_seconds
+        self._data: Optional[CatalogData] = None
+        self._loaded_at = 0.0
+        self._lock = asyncio.Lock()
+
+    @property
+    def data(self) -> Optional[CatalogData]:
+        return self._data
+
+    @property
+    def ready(self) -> bool:
+        return self._data is not None and bool(self._data.listings) and bool(self._data.requirements)
+
+    async def refresh(self) -> None:
+        async with self._lock:
+            try:
+                data = await self._fetch()
+            except Exception as err:
+                log.warning('catalog refresh failed, keeping last good copy: %s', err)
+                return
+            if not data.listings:
+                log.warning('catalog refresh returned no listings, keeping last good copy')
+                return
+            self._data = data
+            self._loaded_at = time.monotonic()
+            log.info('catalog loaded: %d listings (%d usable), %d reviews, %d categories',
+                     len(data.listings), sum(1 for x in data.listings.values() if x.usable),
+                     len(data.reviews), len(data.requirements))
+
+    async def ensure_fresh(self) -> None:
+        if self._data is None or time.monotonic() - self._loaded_at > self._refresh_seconds:
+            await self.refresh()
