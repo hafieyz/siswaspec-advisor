@@ -327,3 +327,16 @@ def test_health_and_no_docs_surface():
     assert client.get('/health').json()['catalogReady'] is True
     for path in ('/docs', '/redoc', '/openapi.json'):
         assert client.get(path).status_code == 404
+
+
+def test_blank_env_vars_fall_back_to_defaults(monkeypatch):
+    # GitHub Actions passes an unset ${{ vars.X }} as ''. That must mean
+    # "use the default", not "use an empty base URL".
+    from advisor.config import load_settings
+    monkeypatch.setenv('PRIMARY_BASE_URL', '')
+    monkeypatch.setenv('PRIMARY_MODEL', '  ')
+    monkeypatch.setenv('DAILY_CAP_USD', '')
+    s = load_settings()
+    assert s.primary.base_url == 'https://api.deepseek.com'
+    assert s.primary.model == 'deepseek-v4-flash'
+    assert s.daily_cap_usd == 3.0

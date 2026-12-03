@@ -8,7 +8,11 @@ from dataclasses import dataclass, field
 
 
 def _env(name: str, default: str = '') -> str:
-    return os.environ.get(name, default).strip()
+    # A blank value means "not set": GitHub Actions passes an unset repository
+    # variable (${{ vars.X }}) as an empty string, and Railway can hold blank
+    # variables too. Without this, PRIMARY_BASE_URL='' would replace the
+    # DeepSeek default and every request would fail.
+    return (os.environ.get(name) or '').strip() or default
 
 
 def _float(name: str, default: float) -> float:
