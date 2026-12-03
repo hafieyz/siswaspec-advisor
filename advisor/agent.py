@@ -125,7 +125,8 @@ def _checks(state: RunState, x: Listing, over_budget: bool) -> Optional[dict]:
         'storageOk': bool(x.storage_gb and x.storage_gb >= req.min_storage_gb),
         'needsDiscreteGpu': req.needs_discrete_gpu, 'gpuOk': ranking.meets_gpu(x, req),
         'minCpu': hardware.CPU_LEVEL_NAMES[ranking.cpu_floor(req.category)],
-        'cpuLevel': _level_name(hardware.cpu_level(x.cpu), hardware.CPU_LEVEL_NAMES),
+        # The level ranking used: a no-name laptop's claimed CPU is capped.
+        'cpuLevel': _level_name(ranking.effective_cpu_level(x), hardware.CPU_LEVEL_NAMES),
         'cpuOk': ranking.meets_cpu(x, req),
         'osOk': bool(x.os and x.os in req.supported_os),
         'withinBudget': not over_budget,
