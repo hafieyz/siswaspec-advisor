@@ -1,4 +1,5 @@
-"""HTTP layer: GET /health and POST /agent (the AG-UI run endpoint).
+"""HTTP layer: GET /health, POST /agent (the AG-UI run endpoint) and POST /event
+(cookieless redesign counts; see the handler).
 
 Order of checks for every run, cheapest first, none of which call the model:
   1. body is a valid AG-UI RunAgentInput   (else HTTP 422)
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from typing import Optional
 
@@ -21,15 +23,21 @@ from ag_ui.core import RunAgentInput, RunErrorEvent, RunStartedEvent
 from ag_ui.encoder import EventEncoder
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from .agent import RunRejected, RunState, run_agent, sanitize_history
 from .catalog import Catalog, http_fetcher
 from .config import Settings, load_settings
-from .limits import Limits, MemoryLimits, PostgresLimits, hash_ip
+from .limits import EventRateLimiter, Limits, MemoryLimits, PostgresLimits, hash_ip
 from .llm import ChatModel, build_model
 
 log = logging.getLogger('advisor')
+
+# Events the site may count with POST /event. chat_started is not here: /agent
+# counts it on the server for every first message, whichever button opened the
+# chat, which is more reliable than trusting the browser.
+EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed'})
+MAX_EVENT_BODY = 512
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s %(message)s')
 
 
@@ -81,6 +89,33 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
         except Exception as err:
             log.warning('limits call %s failed: %s', getattr(fn, '__name__', fn), type(err).__name__)
             return None
+
+    event_limiter = EventRateLimiter(settings.events_per_ip_per_window, settings.event_window_seconds)
+
+    @app.post('/event')
+    async def event(request: Request):
+        """Count one allowlisted event for today. Nothing else is kept: no IP,
+        user agent, session or id, and no other field of the body.
+
+        The site sends it with navigator.sendBeacon, which posts text/plain
+        (no CORS preflight) and never reads the reply. So the Origin header is
+        checked here instead of relying on CORS, and a visitor over the rate
+        limit still gets 204 (their extra events are just not counted).
+        """
+        if request.headers.get('origin') not in settings.allowed_origins:
+            return Response(status_code=403)
+        body = await request.body()
+        if len(body) > MAX_EVENT_BODY:
+            return Response(status_code=413)
+        try:
+            name = json.loads(body).get('name')
+        except (ValueError, AttributeError):
+            return Response(status_code=400)
+        if not isinstance(name, str) or name not in EVENTS:
+            return Response(status_code=400)
+        if event_limiter.allow(hash_ip(client_ip(request), settings.ip_hash_salt)):
+            await bg(limits.count, 'event', name)
+        return Response(status_code=204)
 
     @app.get('/health')
     async def health():

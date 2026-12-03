@@ -60,6 +60,9 @@ class Settings:
     max_tool_rounds: int = 5
     catalog_refresh_seconds: int = 3600
     llm_timeout_seconds: float = 45.0
+    # POST /event: per hashed IP, held in memory only (UI/UX spec, Measurement)
+    events_per_ip_per_window: int = 30
+    event_window_seconds: int = 600
     extra: dict = field(default_factory=dict)
 
 

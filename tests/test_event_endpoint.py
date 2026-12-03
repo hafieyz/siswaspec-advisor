@@ -1,0 +1,91 @@
+"""POST /event: cookieless counts for the redesign (UI/UX spec, Phase 2,
+"Measurement").
+
+The site sends {"name": "<event>"} with navigator.sendBeacon (text/plain, no
+preflight). The only thing kept is a daily count per allowlisted event name:
+no IP, user agent, session or user id, and never the request body beyond the
+name.
+"""
+import json
+
+from advisor.limits import MemoryLimits
+
+from conftest import FakeModel, make_client
+
+SITE = 'https://siswaspec.netlify.app'
+
+
+def beacon(client, body, origin=SITE, ip='203.0.113.7', content_type='text/plain;charset=UTF-8'):
+    headers = {'Content-Type': content_type, 'X-Forwarded-For': ip}
+    if origin is not None:
+        headers['Origin'] = origin
+    data = body if isinstance(body, (str, bytes)) else json.dumps(body)
+    return client.post('/event', content=data, headers=headers)
+
+
+def event_counts(limits):
+    return {key: n for (_, name, key), n in limits.counters.items() if name == 'event'}
+
+
+def test_allowlisted_events_are_counted_per_day():
+    client, limits = make_client(FakeModel([]))
+    for name in ('hero_prompt', 'hero_prompt', 'card_shopee_click', 'quickmatch_completed'):
+        assert beacon(client, {'name': name}).status_code == 204
+    assert event_counts(limits) == {'hero_prompt': 2, 'card_shopee_click': 1, 'quickmatch_completed': 1}
+
+
+def test_json_content_type_also_accepted():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'hero_prompt'}, content_type='application/json').status_code == 204
+    assert event_counts(limits) == {'hero_prompt': 1}
+
+
+def test_unknown_or_malformed_events_are_rejected_and_not_stored():
+    client, limits = make_client(FakeModel([]))
+    for body in ({'name': 'chat_started'},          # counted server-side by /agent, not by the browser
+                 {'name': 'drop table'}, {'name': ''}, {'name': 5}, {}, [], 'not json',
+                 {'name': 'hero_prompt' + 'x' * 20}):
+        assert beacon(client, body).status_code == 400
+    assert event_counts(limits) == {}
+
+
+def test_oversized_body_is_rejected():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, json.dumps({'name': 'hero_prompt', 'pad': 'x' * 5000})).status_code == 413
+    assert event_counts(limits) == {}
+
+
+def test_only_the_site_origin_may_count():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'hero_prompt'}, origin='https://evil.example').status_code == 403
+    assert beacon(client, {'name': 'hero_prompt'}, origin=None).status_code == 403
+    assert event_counts(limits) == {}
+
+
+def test_per_ip_rate_limit_drops_floods_quietly():
+    client, limits = make_client(FakeModel([]), events_per_ip_per_window=3)
+    codes = [beacon(client, {'name': 'hero_prompt'}).status_code for _ in range(6)]
+    # The beacon never reads the response; floods are accepted and dropped.
+    assert codes == [204] * 6
+    assert event_counts(limits) == {'hero_prompt': 3}
+    # Another visitor is unaffected.
+    beacon(client, {'name': 'hero_prompt'}, ip='198.51.100.9')
+    assert event_counts(limits) == {'hero_prompt': 4}
+
+
+def test_nothing_identifying_is_stored():
+    limits = MemoryLimits()
+    client, _ = make_client(FakeModel([]), limits=limits)
+    beacon(client, {'name': 'hero_prompt', 'email': 'ali@example.com', 'ic': '990101-14-5555'})
+    stored = json.dumps([list(limits.counters), list(limits.messages)])
+    assert 'ali@example.com' not in stored and '990101' not in stored and '203.0.113.7' not in stored
+    assert event_counts(limits) == {'hero_prompt': 1}
+
+
+def test_a_failing_counter_store_never_errors_the_beacon():
+    class Broken(MemoryLimits):
+        def count(self, name, key=''):
+            raise RuntimeError('db down')
+
+    client, _ = make_client(FakeModel([]), limits=Broken())
+    assert beacon(client, {'name': 'hero_prompt'}).status_code == 204
