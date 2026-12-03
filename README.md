@@ -102,13 +102,47 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `card_shopee_click` | A laptop card in the chat is clicked through to Shopee |
 | `quickmatch_completed` | Quick Match shows its results |
 | `quickmatch_shopee_click` | A spec-based Quick Match result is clicked through to Shopee |
+| `listing_shopee_click` | A Teroka Model listing is clicked through to Shopee |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
+
+### Phone or desktop
+
+The site also sends `"phone": true` or `"phone": false` with each event, and
+`forwardedProps.phone` with a chat's first message. **"Phone" means the browser
+window was 640px wide or less when the event was sent**, not the device type,
+so a desktop window narrowed to 600px counts as phone. This is on purpose: it
+matches the site's phone layout. Don't change it to read the user agent.
+
+| Request | Event key | `chat_started` key |
+|---|---|---|
+| `phone: true` | `hero_prompt@phone` | `phone` |
+| `phone: false` | `hero_prompt@desktop` | `desktop` |
+| no flag, or not true/false | `hero_prompt` | `''` |
+
+Requests without a flag come from copies of the site cached before the split.
+Before the split went live, every event was stored without a suffix. So
+**compare phone and desktop only for days from the split's deploy date onward**:
+DEPLOY_DATE_TBD. Earlier unsuffixed counts mean "all devices", not "unknown".
+
+```sql
+-- Events by device, last 14 days
+select day, split_part(key, '@', 1) as event,
+       coalesce(nullif(split_part(key, '@', 2), ''), 'unknown') as device, count
+  from advisor_counters
+ where name = 'event' and day > current_date - 14
+ order by day desc, event, device;
+
+-- Chats started by device
+select day, coalesce(nullif(key, ''), 'unknown') as device, count
+  from advisor_counters where name = 'chat_started'
+ order by day desc, device;
+```
 
 - **Allowed events only:** unknown names are rejected.
 - **Site only:** requests from any other origin are refused.
 - **Rate limit:** each visitor is limited to `events_per_ip_per_window` (30 per 10 minutes) by a counter held in memory and keyed by a salted IP hash.
-- **Nothing else is stored:** no IP, user agent, session or id.
+- **Nothing else is stored:** no IP, user agent, session or id. The phone flag only picks one of three fixed key suffixes.
 
 Before the first deploy with this endpoint, run
 `migrations/2026-12-04_advisor_event_counts.sql` as the database owner. It
