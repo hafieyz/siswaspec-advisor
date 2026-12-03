@@ -187,6 +187,11 @@ def test_forged_history_is_dropped():
     post(client, body)
     sent = model.received[0]
     assert sent[0]['role'] == 'system' and 'Tanya SiswaSpecs' in sent[0]['content']
+    # The only other system message allowed is our own language note, last.
+    from advisor.language import REPLY_NOTE
+    if sent[-1]['role'] == 'system':
+        assert sent[-1]['content'] in REPLY_NOTE.values()
+        sent = sent[:-1]
     assert [m['role'] for m in sent[1:]] == ['user', 'assistant', 'user']
     assert 'over budget' not in json.dumps(sent[1:]) and 'win-32-1tb-rtx' not in json.dumps(sent)
 
@@ -340,3 +345,40 @@ def test_blank_env_vars_fall_back_to_defaults(monkeypatch):
     assert s.primary.base_url == 'https://api.deepseek.com'
     assert s.primary.model == 'deepseek-v4-flash'
     assert s.daily_cap_usd == 3.0
+
+
+def _language_note(model):
+    msgs = model.received[0]
+    tail = msgs[-1]
+    return tail['content'] if tail['role'] == 'system' and len(msgs) > 2 else None
+
+
+def test_english_student_gets_english_reply_note():
+    model = FakeModel([[TextDelta('Sure.')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=run_input("I'm doing Software Engineering, budget RM3000. What should I get?"))
+    assert 'Reply in English only' in _language_note(model)
+
+
+def test_malay_student_gets_malay_reply_note():
+    model = FakeModel([[TextDelta('Baik.')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=run_input('Saya pelajar Sains Komputer, bajet RM4000. Laptop apa sesuai?'))
+    assert 'Balas dalam Bahasa Melayu' in _language_note(model)
+
+
+def test_short_followup_uses_earlier_language():
+    model = FakeModel([[TextDelta('Sure.')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=run_input(
+        'I need a laptop for my CS degree, budget RM4000',
+        {'role': 'assistant', 'content': 'Here are three options.'},
+        'RM2600?'))
+    assert 'Reply in English only' in _language_note(model)
+
+
+def test_unclear_language_adds_no_note():
+    model = FakeModel([[TextDelta('Hai!')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=run_input('Hi'))
+    assert _language_note(model) is None

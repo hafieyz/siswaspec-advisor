@@ -28,6 +28,7 @@ from ag_ui.core import (
 from . import ranking
 from .catalog import CatalogData, Listing
 from .llm import ChatModel, Interrupted, ModelUnavailable, TextDelta, ToolCalls, Usage, parse_args
+from .language import REPLY_NOTE, student_language
 from .prompts import PREFERENCES, system_prompt, tool_definitions
 
 log = logging.getLogger('advisor.agent')
@@ -221,6 +222,13 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
     yield RunStartedEvent(thread_id=tid, run_id=rid)
 
     messages = [{'role': 'system', 'content': system_prompt(data)}] + history
+    # The language rule lives in code, not only in the prompt: told just "reply
+    # in the student's language", the model drifts into Malay because the
+    # course notes and reviews it reads are Malay. A note placed after the
+    # conversation is the instruction it sees last.
+    lang = student_language([m['content'] for m in history if m['role'] == 'user'])
+    if lang in REPLY_NOTE:
+        messages.append({'role': 'system', 'content': REPLY_NOTE[lang]})
     tools = tool_definitions(data)
     try:
         for _ in range(max_rounds):
