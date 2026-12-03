@@ -111,10 +111,28 @@ def _review_snippets(reviews, limit=2) -> list[dict]:
              'text': r.review_text[:200]} for r in reviews[:limit]]
 
 
+def _checks(state: RunState, x: Listing, over_budget: bool) -> Optional[dict]:
+    """How the listing meets the category last searched, for the site's check
+    chips. The same rules ranking.passes_specs enforces, reported per part."""
+    cat = (state.last_search or {}).get('category')
+    req = state.data.requirements.get(cat) if cat else None
+    if not req:
+        return None
+    return {
+        'category': req.category,
+        'minRamGb': req.min_ram_gb, 'ramOk': bool(x.ram_gb and x.ram_gb >= req.min_ram_gb),
+        'minStorageGb': req.min_storage_gb,
+        'storageOk': bool(x.storage_gb and x.storage_gb >= req.min_storage_gb),
+        'needsDiscreteGpu': req.needs_discrete_gpu, 'gpuOk': ranking.meets_gpu(x, req),
+        'osOk': bool(x.os and x.os in req.supported_os),
+        'withinBudget': not over_budget,
+    }
+
+
 def _card(state: RunState, x: Listing, scored=None, reason: str = '', over_budget: bool = False) -> dict:
     base = state.data.image_base if state.data.image_base.startswith(SHOPEE_IMAGE_HOST) else SHOPEE_IMAGE_HOST
     return {
-        'id': x.id, 'name': x.name, 'priceRm': x.price_rm, 'url': x.url,
+        'id': x.id, 'name': x.name, 'displayName': x.display_name, 'priceRm': x.price_rm, 'url': x.url,
         'imageUrl': base + x.image_hash if x.image_hash else None,
         'ratingStar': x.rating_star, 'sold': x.sold, 'shopName': x.shop_name,
         'specs': _specs(x),
@@ -123,6 +141,7 @@ def _card(state: RunState, x: Listing, scored=None, reason: str = '', over_budge
         'reviews': _review_snippets(scored.reviews) if scored else [],
         'reason': reason[:MAX_REASON_CHARS],
         'overBudget': over_budget,
+        'checks': _checks(state, x, over_budget),
     }
 
 

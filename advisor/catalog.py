@@ -45,6 +45,9 @@ class Listing:
     gpu: Optional[str]
     os: Optional[str]
     multi_variant: bool
+    # Clean product name from spec extraction ("ASUS Vivobook 15 X1504VA"),
+    # built only from title words and validated there. None when unknown.
+    display_name: Optional[str] = None
 
     @property
     def usable(self) -> bool:
@@ -116,6 +119,7 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
             cpu=s.get('cpu') if isinstance(s.get('cpu'), str) else None,
             gpu=s.get('gpu') if isinstance(s.get('gpu'), str) else None,
             os=os_, multi_variant=s.get('multiVariant') is True,
+            display_name=s['displayName'] if isinstance(s.get('displayName'), str) and 0 < len(s['displayName']) <= 60 else None,
         )
 
     reviews = []
