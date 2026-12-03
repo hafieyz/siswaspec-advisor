@@ -58,7 +58,7 @@ def tool_definitions(data: CatalogData) -> list[dict]:
         }},
         {'type': 'function', 'function': {
             'name': 'search_laptops',
-            'description': 'Find the top laptops for a category within a budget. Budget, minimum specs and OS compatibility are enforced. Returns at most 3, or nothingFits with the cheapest laptop meeting the minimum.',
+            'description': 'Find the top laptops for a category within a budget. Budget, minimum specs (RAM, storage, a CPU floor, and a GPU floor where the course needs a discrete GPU) and OS compatibility are enforced, and each laptop appears once. Returns at most 3, or nothingFits with the cheapest laptop meeting the minimum.',
             'parameters': {'type': 'object', 'properties': {
                 'category': {'type': 'string', 'enum': categories},
                 'budget_rm': {'type': 'number', 'description': 'Maximum budget in Malaysian Ringgit'},

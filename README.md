@@ -20,7 +20,8 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 |---|---|
 | `advisor/app.py` | HTTP: `GET /health`, `POST /agent`, `POST /event`, `GET /match`, CORS, refusal checks |
 | `advisor/agent.py` | One run: sanitise history, tool loop, AG-UI events |
-| `advisor/ranking.py` | Hard filters (budget, minimum specs, OS, GPU) and scoring |
+| `advisor/ranking.py` | Hard filters (budget, minimum specs, OS, CPU and GPU floors), scoring, one result per laptop |
+| `advisor/hardware.py` | Coarse CPU and GPU levels from extracted spec strings |
 | `advisor/catalog.py` | Loads and refreshes listings, specs, reviews, requirements |
 | `advisor/llm.py` | OpenAI-compatible streaming client with failover |
 | `advisor/limits.py` | Per-IP limit, daily spending cap, anonymous counters |
@@ -31,6 +32,9 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 - **Budget is a hard filter.** `search_laptops` never returns a listing over budget. When nothing fits, it returns the cheapest listing that meets the minimum, flagged `overBudget`.
 - **Only real listings.** `show_laptops` only accepts ids that `search_laptops` returned **in the same run**. Anything else is dropped.
 - **Course compatibility.** Minimum RAM, storage and GPU, plus supported OS, come from `course_requirements`. Apple silicon counts as meeting the GPU requirement where macOS is supported.
+- **No weak CPUs or GPUs.** Every CPU string is sorted into a level (entry, basic, capable, performance; `advisor/hardware.py`). Entry chips (Celeron, Intel N-series, Y-series, Ryzen 3, pre-8th-gen Intel) are never recommended. Architecture, Engineering, Multimedia-Film and Data-Science-AI need at least "capable" (`CPU_FLOOR` in `ranking.py`). Where a course needs a discrete GPU, MX-series and older chips don't count. A CPU or GPU that can't be placed ("i7", "NVIDIA (unspecified)") is allowed but earns no credit, so it ranks below known parts.
+- **Scoring favours balanced laptops.** Headroom weighs the CPU most (50%), then RAM (20%) and GPU (20%), then storage (10%); RAM and storage stop counting at 2x the minimum. Value is headroom per ringgit, so 32GB on a weak chip doesn't win on "specs per ringgit".
+- **One result per laptop.** The same laptop from several shops collapses to its best-scoring listing. Unbranded listings with identical CPU, GPU, RAM and storage count as one laptop.
 - **No commission bias.** The commission rate isn't loaded into the catalog at all.
 - **Untrusted input.** Client history is reduced to user and assistant text. System, developer and tool messages and client-supplied tool calls are dropped. Shopee titles and reviews are passed to the model as data only.
 - **Cards come from catalog data**, not model text. The one-line reason is rendered as plain text by the site.
