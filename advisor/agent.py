@@ -25,7 +25,7 @@ from ag_ui.core import (
     ToolCallArgsEvent, ToolCallEndEvent, ToolCallStartEvent,
 )
 
-from . import ranking
+from . import hardware, ranking
 from .catalog import CatalogData, Listing
 from .llm import ChatModel, Interrupted, ModelUnavailable, TextDelta, ToolCalls, Usage, parse_args
 from .language import REPLY_NOTE, student_language
@@ -124,9 +124,16 @@ def _checks(state: RunState, x: Listing, over_budget: bool) -> Optional[dict]:
         'minStorageGb': req.min_storage_gb,
         'storageOk': bool(x.storage_gb and x.storage_gb >= req.min_storage_gb),
         'needsDiscreteGpu': req.needs_discrete_gpu, 'gpuOk': ranking.meets_gpu(x, req),
+        'minCpu': hardware.CPU_LEVEL_NAMES[ranking.cpu_floor(req.category)],
+        'cpuLevel': _level_name(hardware.cpu_level(x.cpu), hardware.CPU_LEVEL_NAMES),
+        'cpuOk': ranking.meets_cpu(x, req),
         'osOk': bool(x.os and x.os in req.supported_os),
         'withinBudget': not over_budget,
     }
+
+
+def _level_name(level, names) -> Optional[str]:
+    return names[level] if level is not None else None
 
 
 def _card(state: RunState, x: Listing, scored=None, reason: str = '', over_budget: bool = False) -> dict:
@@ -158,6 +165,10 @@ def tool_get_course_requirements(state: RunState, args: dict) -> dict:
         'description': req.description, 'typicalSoftware': list(req.typical_software),
         'supportedOs': list(req.supported_os),
         'appleSiliconCountsAsGpu': req.needs_discrete_gpu and 'macos' in req.supported_os,
+        # Enforced by search_laptops; reported so the reply can explain it.
+        'minCpu': hardware.CPU_LEVEL_NAMES[ranking.cpu_floor(req.category)],
+        'minGpuWhenRequired': (hardware.GPU_LEVEL_NAMES[ranking.GPU_FLOOR_WHEN_REQUIRED]
+                               if req.needs_discrete_gpu else None),
         'studentsInCategory': ranking.category_snapshot(state.data, cat),
     }
 

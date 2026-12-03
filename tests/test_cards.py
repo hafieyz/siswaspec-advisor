@@ -26,7 +26,8 @@ def test_display_name_passes_through_and_is_null_when_unknown():
 def test_checks_report_each_requirement_for_the_searched_category():
     c = show('Engineering', 4000, ['win-16-512-rtx'])['win-16-512-rtx']['checks']
     assert c == {'category': 'Engineering', 'minRamGb': 16, 'ramOk': True, 'minStorageGb': 512,
-                 'storageOk': True, 'needsDiscreteGpu': True, 'gpuOk': True, 'osOk': True,
+                 'storageOk': True, 'needsDiscreteGpu': True, 'gpuOk': True,
+                 'minCpu': 'capable', 'cpuLevel': 'performance', 'cpuOk': True, 'osOk': True,
                  'withinBudget': True}
 
 
