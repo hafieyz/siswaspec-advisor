@@ -20,8 +20,14 @@ alter table advisor_counters add constraint advisor_counters_name_check
 
 commit;
 
--- Read the counts, e.g. the last 14 days:
--- select day, key as event, count from advisor_counters
---  where name = 'event' and day > current_date - 14 order by day desc, key;
--- Chats started (counted by /agent on each chat's first message):
--- select day, count from advisor_counters where name = 'chat_started' order by day desc;
+-- Read the counts, e.g. the last 14 days. Since the mobile round, keys carry a
+-- device suffix: '<event>@phone', '<event>@desktop', or '<event>' (unknown, or
+-- any day before that deploy). See README "Phone or desktop".
+-- select day, split_part(key, '@', 1) as event,
+--        coalesce(nullif(split_part(key, '@', 2), ''), 'unknown') as device, count
+--   from advisor_counters
+--  where name = 'event' and day > current_date - 14 order by day desc, event, device;
+-- Chats started (counted by /agent on each chat's first message; key is
+-- 'phone', 'desktop' or '' for unknown):
+-- select day, coalesce(nullif(key, ''), 'unknown') as device, count
+--   from advisor_counters where name = 'chat_started' order by day desc, device;

@@ -38,9 +38,23 @@ log = logging.getLogger('advisor')
 # Events the site may count with POST /event. chat_started is not here: /agent
 # counts it on the server for every first message, whichever button opened the
 # chat, which is more reliable than trusting the browser.
-EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 'quickmatch_shopee_click'})
+# listing_shopee_click: a Teroka Model listing opened on Shopee (mobile round).
+EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 'quickmatch_shopee_click',
+                    'listing_shopee_click'})
 MAX_EVENT_BODY = 512
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s %(message)s')
+
+
+def device_suffix(flag: object) -> str:
+    """'phone' or 'desktop' from the site's true/false phone flag (a viewport
+    of 640px or less). Anything else, including a missing flag from an old
+    cached copy of the site, is '' (unknown). Only these three strings can
+    reach a counter key, whatever the client sends."""
+    if flag is True:
+        return 'phone'
+    if flag is False:
+        return 'desktop'
+    return ''
 
 
 def client_ip(request: Request) -> str:
@@ -97,7 +111,8 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
     @app.post('/event')
     async def event(request: Request):
         """Count one allowlisted event for today. Nothing else is kept: no IP,
-        user agent, session or id, and no other field of the body.
+        user agent, session or id, and no other field of the body except a true/false
+        "phone" flag, which only picks one of three key suffixes (device_suffix).
 
         The site sends it with navigator.sendBeacon, which posts text/plain
         (no CORS preflight) and never reads the reply. So the Origin header is
@@ -110,13 +125,16 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
         if len(body) > MAX_EVENT_BODY:
             return Response(status_code=413)
         try:
-            name = json.loads(body).get('name')
+            data = json.loads(body)
+            name = data.get('name')
         except (ValueError, AttributeError):
             return Response(status_code=400)
         if not isinstance(name, str) or name not in EVENTS:
             return Response(status_code=400)
+        suffix = device_suffix(data.get('phone'))
+        key = f'{name}@{suffix}' if suffix else name
         if event_limiter.allow(hash_ip(client_ip(request), settings.ip_hash_salt)):
-            await bg(limits.count, 'event', name)
+            await bg(limits.count, 'event', key)
         return Response(status_code=204)
 
     match_limiter = EventRateLimiter(settings.matches_per_ip_per_window, settings.event_window_seconds)
@@ -182,7 +200,9 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
 
         state = RunState(data=catalog.data)
         if len(history) == 1:
-            await bg(limits.count, 'chat_started', '')
+            props = input_data.forwarded_props
+            await bg(limits.count, 'chat_started',
+                     device_suffix(props.get('phone') if isinstance(props, dict) else None))
 
         async def stream():
             try:

@@ -382,3 +382,27 @@ def test_unclear_language_adds_no_note():
     client, _ = make_client(model)
     client.post('/agent', json=run_input('Hi'))
     assert _language_note(model) is None
+
+
+def started_keys(limits):
+    return [key for _, name, key in limits.counters if name == 'chat_started']
+
+
+def test_chat_started_is_split_by_the_phone_flag():
+    for flag, key in ((True, 'phone'), (False, 'desktop')):
+        limits = MemoryLimits()
+        client, _ = make_client(FakeModel([text('ok')]), limits=limits)
+        body = run_input('hi')
+        body['forwardedProps'] = {'phone': flag}
+        post(client, body)
+        assert started_keys(limits) == [key]
+
+
+def test_chat_started_without_a_flag_keeps_an_empty_key():
+    for props in ({}, {'phone': 'yes'}, {'phone': 1}):
+        limits = MemoryLimits()
+        client, _ = make_client(FakeModel([text('ok')]), limits=limits)
+        body = run_input('hi')
+        body['forwardedProps'] = props
+        post(client, body)
+        assert started_keys(limits) == ['']

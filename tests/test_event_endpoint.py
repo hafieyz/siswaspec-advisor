@@ -89,3 +89,35 @@ def test_a_failing_counter_store_never_errors_the_beacon():
 
     client, _ = make_client(FakeModel([]), limits=Broken())
     assert beacon(client, {'name': 'hero_prompt'}).status_code == 204
+
+
+# ------------------------------------------- phone/desktop split (mobile round) ---
+def test_events_carry_a_phone_or_desktop_suffix():
+    client, limits = make_client(FakeModel([]))
+    beacon(client, {'name': 'hero_prompt', 'phone': True})
+    beacon(client, {'name': 'hero_prompt', 'phone': False})
+    beacon(client, {'name': 'card_shopee_click', 'phone': True})
+    assert event_counts(limits) == {'hero_prompt@phone': 1, 'hero_prompt@desktop': 1, 'card_shopee_click@phone': 1}
+
+
+def test_events_without_a_phone_flag_are_counted_unsplit():
+    # Old cached copies of the site send no flag; anything but a real boolean
+    # is treated the same way, so a client can't put other text into the key.
+    client, limits = make_client(FakeModel([]))
+    for body in ({'name': 'hero_prompt'}, {'name': 'hero_prompt', 'phone': 'yes'},
+                 {'name': 'hero_prompt', 'phone': 1}, {'name': 'hero_prompt', 'phone': None}):
+        assert beacon(client, body).status_code == 204
+    assert event_counts(limits) == {'hero_prompt': 4}
+
+
+def test_listing_shopee_click_is_allowlisted():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'listing_shopee_click', 'phone': True}).status_code == 204
+    assert event_counts(limits) == {'listing_shopee_click@phone': 1}
+
+
+def test_client_cannot_choose_the_suffix():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'hero_prompt@phone'}).status_code == 400
+    assert beacon(client, {'name': 'hero_prompt', 'device': 'x'}).status_code == 204
+    assert event_counts(limits) == {'hero_prompt': 1}
