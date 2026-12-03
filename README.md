@@ -123,7 +123,7 @@ matches the site's phone layout. Don't change it to read the user agent.
 Requests without a flag come from copies of the site cached before the split.
 Before the split went live, every event was stored without a suffix. So
 **compare phone and desktop only for days from the split's deploy date onward**:
-DEPLOY_DATE_TBD. Earlier unsuffixed counts mean "all devices", not "unknown".
+**2026-12-03** (advisor and site both live by 11:40 UTC). Count 2026-12-04 as the first full day. Earlier unsuffixed counts mean "all devices", not "unknown".
 
 ```sql
 -- Events by device, last 14 days
