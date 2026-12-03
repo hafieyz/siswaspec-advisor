@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  # Real-model evals. Run on main (gate Railway deploys on this check with
+  # Railway's "Wait for CI" setting) and on demand. Skipped when the key isn't
+  # configured, e.g. on pull requests from forks.
+  evals:
+    needs: tests
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [primary, backup]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Run evals (${{ matrix.target }})
+        env:
+          EVAL_TARGET: ${{ matrix.target }}
+          PRIMARY_BASE_URL: ${{ vars.PRIMARY_BASE_URL }}
+          PRIMARY_MODEL: ${{ vars.PRIMARY_MODEL }}
+          PRIMARY_API_KEY: ${{ secrets.PRIMARY_API_KEY }}
+          BACKUP_BASE_URL: ${{ vars.BACKUP_BASE_URL }}
+          BACKUP_MODEL: ${{ vars.BACKUP_MODEL }}
+          BACKUP_API_KEY: ${{ secrets.BACKUP_API_KEY }}
+        run: |
+          set +e
+          python -m evals.run_evals
+          code=$?
+          if [ $code -eq 2 ]; then
+            echo "::notice::${{ matrix.target }} model not configured; evals skipped"
+            exit 0
+          fi
+          exit $code

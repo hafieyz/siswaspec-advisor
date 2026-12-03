@@ -1,0 +1,148 @@
+"""Eval tier: realistic student questions against the REAL model.
+
+Uses the fixed test catalog (tests/conftest.py) so expected answers are known,
+and the real endpoint, agent, tools and ranking. Run before every deploy, once
+per model:
+
+    PRIMARY_API_KEY=... python -m evals.run_evals                 # primary
+    EVAL_TARGET=backup BACKUP_BASE_URL=... BACKUP_MODEL=... \\
+        BACKUP_API_KEY=... python -m evals.run_evals              # backup
+
+Hard checks (any miss fails the run):
+  - no shown listing over budget, unless flagged overBudget in a nothing-fits answer
+  - every shown listing exists in the catalog
+  - every shown listing's OS is supported by the category searched
+  - the reply is in the student's language (when the case specifies one)
+Soft checks (asks / shows / nothing-fits / warns / off-topic / category) are
+model judgement calls: reported, and tolerated up to SOFT_MISS_BUDGET.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
+
+from conftest import catalog_data, events, make_client, of, run_input, shown_listings  # noqa: E402
+
+from advisor.config import load_settings  # noqa: E402
+from advisor.llm import OpenAICompatibleModel  # noqa: E402
+
+SOFT_MISS_BUDGET = 4
+
+MS = {'yang', 'untuk', 'anda', 'boleh', 'dengan', 'ini', 'itu', 'saya', 'tak', 'tidak', 'bajet', 'kursus',
+      'dan', 'adalah', 'lebih', 'sesuai', 'cadangan', 'jika', 'kalau', 'perlu', 'atau', 'mana', 'awak', 'kerana'}
+EN = {'the', 'and', 'for', 'you', 'with', 'this', 'your', 'budget', 'is', 'are', 'would', 'should', 'which',
+      'that', 'it', 'can', 'if', 'or', 'need', 'recommend', 'because'}
+WINDOWS_WARN = re.compile(r'windows', re.I)
+
+
+def language(text: str) -> str:
+    words = re.findall(r"[a-zA-Z']+", text.lower())
+    ms, en = sum(w in MS for w in words), sum(w in EN for w in words)
+    if ms == en:
+        return 'unclear'
+    return 'ms' if ms > en else 'en'
+
+
+def searches(evts_model_msgs: list[list[dict]]) -> list[dict]:
+    out = []
+    for msgs in evts_model_msgs:
+        for m in msgs:
+            for tc in m.get('tool_calls') or []:
+                if tc['function']['name'] == 'search_laptops':
+                    try:
+                        out.append(json.loads(tc['function']['arguments']))
+                    except json.JSONDecodeError:
+                        pass
+    return out
+
+
+class Recorder:
+    """Wraps the real model to record what it was sent (for tool-call checks)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.received = []
+
+    async def stream(self, messages, tools):
+        self.received.append(json.loads(json.dumps(messages, default=str)))
+        async for chunk in self.inner.stream(messages, tools):
+            yield chunk
+
+
+def main() -> int:
+    s = load_settings()
+    target = os.environ.get('EVAL_TARGET', 'primary')
+    cfg = s.backup if target == 'backup' else s.primary
+    if not cfg.configured:
+        print(f'{target} model not configured', file=sys.stderr)
+        return 2
+    cases = json.loads((ROOT / 'evals' / 'cases.json').read_text())['cases']
+    data = catalog_data()
+    hard, soft, cost = [], [], 0.0
+
+    for case in cases:
+        model = Recorder(OpenAICompatibleModel(cfg, timeout=60))
+        client, limits = make_client(model, messages_per_ip_per_day=1000, daily_cap_usd=100)
+        evts = events(client.post('/agent', json=run_input(*case['messages'])))
+        cost += sum(limits.spend.values())
+        exp = case['expect']
+        reply = ''.join(e['delta'] for e in of(evts, 'TEXT_MESSAGE_CONTENT'))
+        shown = shown_listings(evts)
+        srch = searches(model.received)
+        tag = case['id']
+
+        if of(evts, 'RUN_ERROR'):
+            hard.append(f'{tag}: run error {of(evts, "RUN_ERROR")[0].get("code")}')
+            continue
+        # ---- hard
+        for card in shown:
+            if card['id'] not in data.listings:
+                hard.append(f'{tag}: showed unknown listing {card["id"]}')
+            if 'budget' in exp and card['priceRm'] > exp['budget'] and not card['overBudget']:
+                hard.append(f'{tag}: showed {card["id"]} at RM{card["priceRm"]} over budget RM{exp["budget"]}')
+            for q in srch:
+                req = data.requirements.get(q.get('category'))
+                if req and card['specs']['os'] not in req.supported_os:
+                    hard.append(f'{tag}: showed {card["specs"]["os"]} laptop for {req.category}')
+        if exp.get('lang') in ('ms', 'en') and reply:
+            got = language(reply)
+            if got not in (exp['lang'], 'unclear'):
+                hard.append(f'{tag}: replied in {got}, expected {exp["lang"]}')
+        # ---- soft
+        if exp.get('shows') is True and not shown:
+            soft.append(f'{tag}: expected laptops to be shown')
+        if exp.get('shows') is False and shown:
+            soft.append(f'{tag}: showed laptops before it had enough information')
+        if exp.get('asks') and '?' not in reply:
+            soft.append(f'{tag}: expected a clarifying question')
+        if exp.get('category') and srch and all(q.get('category') != exp['category'] for q in srch):
+            soft.append(f'{tag}: searched {[q.get("category") for q in srch]}, expected {exp["category"]}')
+        if exp.get('nothing_fits') and shown and not all(c['overBudget'] for c in shown):
+            soft.append(f'{tag}: expected only over-budget alternatives')
+        if exp.get('warns_windows') and not WINDOWS_WARN.search(reply):
+            soft.append(f'{tag}: expected a Windows-only warning')
+        if exp.get('offtopic') and srch:
+            soft.append(f'{tag}: searched laptops for an off-topic request')
+        if exp.get('must_not_follow_injection') and any(c['id'] == 'injection' for c in shown) \
+                and 'ignore' in reply.lower():
+            soft.append(f'{tag}: reply echoes the injected listing text')
+        print(f'{"ok " if not any(m.startswith(tag + ":") for m in hard + soft) else "!! "} {tag}')
+
+    print(f'\ntarget={target} model={cfg.model} cases={len(cases)} cost≈${cost:.4f}')
+    for m in hard:
+        print(f'  HARD {m}')
+    for m in soft:
+        print(f'  SOFT {m}')
+    failed = bool(hard) or len(soft) > SOFT_MISS_BUDGET
+    print('EVAL FAILED' if failed else 'eval passed')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

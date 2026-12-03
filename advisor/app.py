@@ -1,0 +1,155 @@
+"""HTTP layer: GET /health and POST /agent (the AG-UI run endpoint).
+
+Order of checks for every run, cheapest first, none of which call the model:
+  1. body is a valid AG-UI RunAgentInput   (else HTTP 422)
+  2. catalog loaded                         (else RUN_ERROR unavailable)
+  3. daily spending cap not reached         (else RUN_ERROR capped)
+  4. latest message present and <= limit    (else RUN_ERROR too_long/bad_request)
+  5. this IP still has messages left today  (else RUN_ERROR limited)
+
+Refusals are sent as an AG-UI RUN_ERROR with a stable `code`, so the site can
+show the right state (spec "Frontend states") from one code path.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from typing import Optional
+
+from ag_ui.core import RunAgentInput, RunErrorEvent, RunStartedEvent
+from ag_ui.encoder import EventEncoder
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+from .agent import RunRejected, RunState, run_agent, sanitize_history
+from .catalog import Catalog, http_fetcher
+from .config import Settings, load_settings
+from .limits import Limits, MemoryLimits, PostgresLimits, hash_ip
+from .llm import ChatModel, build_model
+
+log = logging.getLogger('advisor')
+logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s %(message)s')
+
+
+def client_ip(request: Request) -> str:
+    # Railway's proxy sets X-Forwarded-For. The leftmost entry is spoofable, the
+    # same trade-off siswaspec-api makes; the global spending cap is the backstop.
+    fwd = request.headers.get('x-forwarded-for', '')
+    return fwd.split(',')[0].strip() or (request.client.host if request.client else 'unknown')
+
+
+def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] = None,
+               model: Optional[ChatModel] = None, limits: Optional[Limits] = None,
+               refresh_in_background: bool = True) -> FastAPI:
+    settings = settings or load_settings()
+    catalog = catalog or Catalog(http_fetcher(settings.site_base, settings.api_base),
+                                 settings.catalog_refresh_seconds)
+    model = model or build_model(settings.primary, settings.backup, settings.llm_timeout_seconds)
+    if limits is None:
+        limits = PostgresLimits(settings.database_url) if settings.database_url else MemoryLimits()
+        if not settings.database_url:
+            log.warning('DATABASE_URL not set: limits are in memory and reset on restart')
+    if not settings.ip_hash_salt:
+        log.warning('IP_HASH_SALT not set: IP hashes are unsalted')
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = None
+        if refresh_in_background:
+            async def loop():
+                while True:
+                    await catalog.ensure_fresh()
+                    await asyncio.sleep(60)
+            task = asyncio.create_task(loop())
+        yield
+        if task:
+            task.cancel()
+
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins,
+                       allow_methods=['GET', 'POST'], allow_headers=['Content-Type', 'Accept'],
+                       max_age=600)
+    app.state.catalog, app.state.limits = catalog, limits
+
+    async def bg(fn, *args):
+        """Limits may hit Postgres; keep that off the event loop and never let a
+        counter failure break a student's chat."""
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except Exception as err:
+            log.warning('limits call %s failed: %s', getattr(fn, '__name__', fn), type(err).__name__)
+            return None
+
+    @app.get('/health')
+    async def health():
+        capped = await bg(limits.capped, settings.daily_cap_usd)
+        return {'ok': catalog.ready and not capped, 'catalogReady': catalog.ready, 'capped': bool(capped)}
+
+    @app.post('/agent')
+    async def agent(input_data: RunAgentInput, request: Request):
+        encoder = EventEncoder(accept=request.headers.get('accept'))
+
+        def refuse(code: str, message: str):
+            async def gen():
+                yield encoder.encode(RunStartedEvent(thread_id=input_data.thread_id, run_id=input_data.run_id))
+                yield encoder.encode(RunErrorEvent(code=code, message=message))
+            return StreamingResponse(gen(), media_type=encoder.get_content_type())
+
+        if not catalog.ready:
+            await catalog.ensure_fresh()
+            if not catalog.ready:
+                return refuse('unavailable', 'The advisor is resting. Try Quick Match.')
+        # Fail closed: if the cap can't be checked, treat it as reached.
+        capped = await bg(limits.capped, settings.daily_cap_usd)
+        if capped is None or capped:
+            if capped:
+                await bg(limits.count, 'limit_hit', 'capped')
+            return refuse('capped', 'Daily limit reached. Try again tomorrow, or use Quick Match.')
+        try:
+            history = sanitize_history(input_data, settings.history_window, settings.max_message_chars)
+        except RunRejected as err:
+            return refuse(err.code, err.message)
+        allowed = await bg(limits.take_message, hash_ip(client_ip(request), settings.ip_hash_salt),
+                           settings.messages_per_ip_per_day)
+        if not allowed:
+            await bg(limits.count, 'limit_hit', 'ip')
+            return refuse('limited', 'You have used today\'s messages. Try again tomorrow, or use Quick Match.')
+
+        state = RunState(data=catalog.data)
+        if len(history) == 1:
+            await bg(limits.count, 'chat_started', '')
+
+        async def stream():
+            try:
+                async for event in run_agent(input_data, catalog.data, model, history,
+                                             settings.max_tool_rounds, state):
+                    yield encoder.encode(event)
+            finally:
+                await bg(limits.add_spend, state.cost_usd)
+                for cat in state.categories_asked:
+                    await bg(limits.count, 'category', cat)
+                for lid in state.shown:
+                    await bg(limits.count, 'recommended', lid)
+                if state.failover:
+                    await bg(limits.count, 'failover', '')
+
+        return StreamingResponse(stream(), media_type=encoder.get_content_type(),
+                                 headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+
+    return app
+
+
+def _lazy_app():
+    return create_app()
+
+
+# `uvicorn advisor.app:app` in production. Built lazily so importing this
+# module in tests doesn't need production settings.
+def __getattr__(name):
+    if name == 'app':
+        global app
+        app = _lazy_app()
+        return app
+    raise AttributeError(name)

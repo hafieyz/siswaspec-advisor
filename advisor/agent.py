@@ -1,0 +1,276 @@
+"""One advisor run: AG-UI input in, AG-UI events out.
+
+Trust boundaries:
+  - The client sends the whole conversation every run (AG-UI is stateless), so
+    history is untrusted. Only user text and assistant text are kept; system,
+    developer and tool messages and client-supplied tool calls are dropped, so
+    a client can't forge tool results or override the system prompt.
+  - Listing ids the model passes to show_laptops must come from search_laptops
+    results in THIS run. Anything else is dropped, which is what stops a
+    model (or an injected title) from showing an over-budget or invented laptop.
+  - Cards are built here from catalog data, not from model text. The only model
+    text on a card is the one-line reason, which the site renders as plain text.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+from dataclasses import dataclass, field
+from typing import AsyncIterator, Optional
+
+from ag_ui.core import (
+    RunAgentInput, RunErrorEvent, RunFinishedEvent, RunStartedEvent,
+    TextMessageContentEvent, TextMessageEndEvent, TextMessageStartEvent,
+    ToolCallArgsEvent, ToolCallEndEvent, ToolCallStartEvent,
+)
+
+from . import ranking
+from .catalog import CatalogData, Listing
+from .llm import ChatModel, Interrupted, ModelUnavailable, TextDelta, ToolCalls, Usage, parse_args
+from .prompts import PREFERENCES, system_prompt, tool_definitions
+
+log = logging.getLogger('advisor.agent')
+
+SHOPEE_IMAGE_HOST = 'https://down-my.img.susercontent.com/file/'
+FRONTEND_TOOLS = {'show_laptops', 'add_to_compare'}
+MAX_REASON_CHARS = 200
+MAX_ASSISTANT_CHARS = 2000
+MIN_BUDGET, MAX_BUDGET = 300, 50000
+
+
+class RunRejected(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _text(content) -> str:
+    """AG-UI content may be a string or a list of parts; keep text parts only."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        out = []
+        for part in content:
+            t = getattr(part, 'text', None) if not isinstance(part, dict) else part.get('text')
+            if isinstance(t, str):
+                out.append(t)
+        return ''.join(out)
+    return ''
+
+
+def sanitize_history(input_data: RunAgentInput, window: int, max_user_chars: int) -> list[dict]:
+    """Untrusted AG-UI messages -> a clean OpenAI message list ending in a user turn.
+
+    Raises RunRejected when the latest user message is missing, empty or too long.
+    """
+    kept: list[dict] = []
+    for m in input_data.messages or []:
+        role = getattr(m, 'role', None)
+        if role == 'user':
+            kept.append({'role': 'user', 'content': _text(m.content)})
+        elif role == 'assistant':
+            text = _text(getattr(m, 'content', None) or '')
+            if text.strip():
+                kept.append({'role': 'assistant', 'content': text[:MAX_ASSISTANT_CHARS]})
+    if not kept or kept[-1]['role'] != 'user':
+        raise RunRejected('bad_request', 'The last message must be from the user.')
+    last = kept[-1]['content'].strip()
+    if not last:
+        raise RunRejected('bad_request', 'The message is empty.')
+    if len(last) > max_user_chars:
+        raise RunRejected('too_long', f'Message is longer than {max_user_chars} characters.')
+    kept = kept[-window:]
+    while kept and kept[0]['role'] != 'user':
+        kept.pop(0)
+    # Older user turns can't be longer than the live limit either.
+    return [{**m, 'content': m['content'][:max_user_chars]} if m['role'] == 'user' else m for m in kept]
+
+
+@dataclass
+class RunState:
+    data: CatalogData
+    # id -> {'over_budget': bool, 'scored': Scored} from search_laptops in this run
+    allowed: dict[str, dict] = field(default_factory=dict)
+    last_search: Optional[dict] = None
+    shown: list[str] = field(default_factory=list)
+    categories_asked: set[str] = field(default_factory=set)
+    cost_usd: float = 0.0
+    failover: bool = False
+
+
+def _specs(x: Listing) -> dict:
+    return {'ramGb': x.ram_gb, 'storageGb': x.storage_gb, 'cpu': x.cpu, 'gpu': x.gpu,
+            'os': x.os, 'multiVariant': x.multi_variant}
+
+
+def _review_snippets(reviews, limit=2) -> list[dict]:
+    return [{'university': r.university, 'courseCategory': r.course_category, 'rating': r.rating,
+             'text': r.review_text[:200]} for r in reviews[:limit]]
+
+
+def _card(state: RunState, x: Listing, scored=None, reason: str = '', over_budget: bool = False) -> dict:
+    base = state.data.image_base if state.data.image_base.startswith(SHOPEE_IMAGE_HOST) else SHOPEE_IMAGE_HOST
+    return {
+        'id': x.id, 'name': x.name, 'priceRm': x.price_rm, 'url': x.url,
+        'imageUrl': base + x.image_hash if x.image_hash else None,
+        'ratingStar': x.rating_star, 'sold': x.sold, 'shopName': x.shop_name,
+        'specs': _specs(x),
+        'score': scored.score if scored else None,
+        'scoreParts': scored.parts if scored else None,
+        'reviews': _review_snippets(scored.reviews) if scored else [],
+        'reason': reason[:MAX_REASON_CHARS],
+        'overBudget': over_budget,
+    }
+
+
+# ----------------------------------------------------------------- tools ----
+def tool_get_course_requirements(state: RunState, args: dict) -> dict:
+    cat = args.get('category')
+    req = state.data.requirements.get(cat)
+    if not req:
+        return {'error': 'unknown category', 'categories': sorted(state.data.requirements)}
+    state.categories_asked.add(cat)
+    return {
+        'category': req.category, 'minRamGb': req.min_ram_gb,
+        'needsDiscreteGpu': req.needs_discrete_gpu, 'minStorageGb': req.min_storage_gb,
+        'description': req.description, 'typicalSoftware': list(req.typical_software),
+        'supportedOs': list(req.supported_os),
+        'appleSiliconCountsAsGpu': req.needs_discrete_gpu and 'macos' in req.supported_os,
+        'studentsInCategory': ranking.category_snapshot(state.data, cat),
+    }
+
+
+def tool_search_laptops(state: RunState, args: dict) -> dict:
+    cat = args.get('category')
+    if cat not in state.data.requirements:
+        return {'error': 'unknown category', 'categories': sorted(state.data.requirements)}
+    try:
+        budget = float(args.get('budget_rm'))
+    except (TypeError, ValueError):
+        return {'error': 'budget_rm must be a number in RM; ask the student for their budget'}
+    if not MIN_BUDGET <= budget <= MAX_BUDGET:
+        return {'error': f'budget_rm must be between {MIN_BUDGET} and {MAX_BUDGET}; ask the student to confirm'}
+    pref = args.get('preference') if args.get('preference') in PREFERENCES else None
+    state.categories_asked.add(cat)
+
+    res = ranking.search(state.data, cat, budget, pref)
+    state.last_search = {'category': cat, 'budgetRm': budget}
+
+    def row(s, over_budget=False):
+        state.allowed[s.listing.id] = {'over_budget': over_budget, 'scored': s}
+        x = s.listing
+        return {'id': x.id, 'name': x.name, 'priceRm': x.price_rm, 'specs': _specs(x),
+                'score': s.score, 'scoreParts': s.parts, 'overBudget': over_budget,
+                'matchedStudentReviews': _review_snippets(s.reviews)}
+
+    out = {'category': cat, 'budgetRm': budget, 'pricesAsOf': state.data.prices_as_of,
+           'results': [row(s) for s in res.results], 'nothingFits': res.nothing_fits}
+    if res.nothing_fits:
+        out['cheapestMeetingMinimum'] = row(res.cheapest_meeting_specs, True) if res.cheapest_meeting_specs else None
+        out['note'] = 'Nothing meets the minimum within budget. Present cheapestMeetingMinimum as ABOVE budget.'
+    return out
+
+
+def frontend_show_laptops(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
+    ids = args.get('ids') if isinstance(args.get('ids'), list) else []
+    reasons = args.get('reasons') if isinstance(args.get('reasons'), dict) else {}
+    cards, dropped = [], []
+    for lid in ids:
+        if not isinstance(lid, str) or lid not in state.allowed or lid in (c['id'] for c in cards):
+            dropped.append(str(lid)[:40])
+            continue
+        a = state.allowed[lid]
+        reason = reasons.get(lid) if isinstance(reasons.get(lid), str) else ''
+        cards.append(_card(state, a['scored'].listing, a['scored'], reason, a['over_budget']))
+        if len(cards) == ranking.TOP_N:
+            break
+    if dropped:
+        log.info('show_laptops dropped %d id(s) not returned by search in this run', len(dropped))
+    if not cards:
+        return None, {'error': 'none of these ids came from search_laptops in this turn; call search_laptops first',
+                      'dropped': dropped}
+    state.shown.extend(c['id'] for c in cards)
+    payload = {'listings': cards, 'pricesAsOf': state.data.prices_as_of, **(state.last_search or {})}
+    return payload, {'shown': [c['id'] for c in cards], 'dropped': dropped}
+
+
+def frontend_add_to_compare(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
+    lid = args.get('id')
+    x = state.data.listings.get(lid) if isinstance(lid, str) else None
+    if not x or not x.usable:
+        return None, {'error': 'unknown laptop id; call search_laptops to get valid ids'}
+    a = state.allowed.get(lid)
+    return ({'listing': _card(state, x, a['scored'] if a else None)}, {'added': lid})
+
+
+SERVER_TOOLS = {'get_course_requirements': tool_get_course_requirements,
+                'search_laptops': tool_search_laptops}
+CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'add_to_compare': frontend_add_to_compare}
+
+
+# ------------------------------------------------------------------- run ----
+async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatModel,
+                    history: list[dict], max_rounds: int, result: RunState | None = None,
+                    ) -> AsyncIterator:
+    """Yields AG-UI events. `result` (if given) collects cost and counters."""
+    state = result or RunState(data=data)
+    state.data = data
+    tid, rid = input_data.thread_id, input_data.run_id
+    yield RunStartedEvent(thread_id=tid, run_id=rid)
+
+    messages = [{'role': 'system', 'content': system_prompt(data)}] + history
+    tools = tool_definitions(data)
+    try:
+        for _ in range(max_rounds):
+            msg_id: Optional[str] = None
+            text_parts: list[str] = []
+            calls: list[dict] = []
+            async for chunk in model.stream(messages, tools):
+                if isinstance(chunk, TextDelta) and chunk.text:
+                    if msg_id is None:
+                        msg_id = str(uuid.uuid4())
+                        yield TextMessageStartEvent(message_id=msg_id, role='assistant')
+                    text_parts.append(chunk.text)
+                    yield TextMessageContentEvent(message_id=msg_id, delta=chunk.text)
+                elif isinstance(chunk, ToolCalls):
+                    calls = chunk.calls
+                elif isinstance(chunk, Usage):
+                    state.cost_usd += chunk.cost_usd
+                    state.failover = state.failover or chunk.failover
+            if msg_id:
+                yield TextMessageEndEvent(message_id=msg_id)
+            if not calls:
+                break
+
+            calls = [{**c, 'id': c.get('id') or f'call_{uuid.uuid4().hex[:12]}'} for c in calls]
+            messages.append({'role': 'assistant', 'content': ''.join(text_parts) or None,
+                             'tool_calls': [{'id': c['id'], 'type': 'function',
+                                             'function': {'name': c['name'], 'arguments': c['arguments'] or '{}'}}
+                                            for c in calls]})
+            for c in calls:
+                args = parse_args(c['arguments'])
+                if c['name'] in SERVER_TOOLS:
+                    tool_result = SERVER_TOOLS[c['name']](state, args)
+                elif c['name'] in CLIENT_TOOLS:
+                    payload, tool_result = CLIENT_TOOLS[c['name']](state, args)
+                    if payload is not None:
+                        yield ToolCallStartEvent(tool_call_id=c['id'], tool_call_name=c['name'],
+                                                 parent_message_id=msg_id)
+                        yield ToolCallArgsEvent(tool_call_id=c['id'], delta=json.dumps(payload, ensure_ascii=False))
+                        yield ToolCallEndEvent(tool_call_id=c['id'])
+                else:
+                    tool_result = {'error': f'unknown tool {c["name"]!r}'}
+                messages.append({'role': 'tool', 'tool_call_id': c['id'],
+                                 'content': json.dumps(tool_result, ensure_ascii=False)})
+        yield RunFinishedEvent(thread_id=tid, run_id=rid)
+    except ModelUnavailable:
+        yield RunErrorEvent(code='unavailable', message='The advisor is resting. Try Quick Match.')
+    except Interrupted:
+        yield RunErrorEvent(code='interrupted', message='The reply was cut off. Please try again.')
+    except Exception:
+        # A bug must end the run cleanly with an error the site understands,
+        # never as a half-open stream. Details go to the log, not the client.
+        log.exception('run failed')
+        yield RunErrorEvent(code='error', message='Something went wrong. Please try again.')
