@@ -34,6 +34,11 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 - **No commission bias.** The commission rate isn't loaded into the catalog at all.
 - **Untrusted input.** Client history is reduced to user and assistant text. System, developer and tool messages and client-supplied tool calls are dropped. Shopee titles and reviews are passed to the model as data only.
 - **Cards come from catalog data**, not model text. The one-line reason is rendered as plain text by the site.
+- **Reply length is capped.** Every model call has `max_tokens` (`MAX_REPLY_TOKENS`, default 600), so a reply coaxed into an essay stops early instead of running up the bill.
+
+### Off-topic, harmful and personal-data messages (prompt, checked by evals)
+
+The system prompt tells the model to decline off-topic requests (assignments, essays, code, phones, chat) in one sentence and steer back to laptops; to help only with the laptop part of a mixed message; to refuse harmful or illegal requests; and never to repeat personal details such as IC or phone numbers. This part relies on the model, so the evals check it against the real model: off-topic cases must not search laptops and must decline briefly (short reply, no code, mentions laptops), and repeating an IC or phone number back is a hard failure.
 
 ### Events the site handles
 
@@ -68,6 +73,7 @@ for `show_laptops` (`{listings, pricesAsOf, category, budgetRm}`) and
 | `MESSAGES_PER_IP_PER_DAY` | `30` | |
 | `MAX_MESSAGE_CHARS` | `500` | |
 | `DAILY_CAP_USD` | `3.0` | Resets 00:00 MYT |
+| `MAX_REPLY_TOKENS` | `600` | Output limit per model call, both models |
 
 ## Deploy (Railway)
 
@@ -112,7 +118,7 @@ python -m pytest -q          # deterministic: fake model at the ChatModel bounda
 ```
 
 ```bash
-PRIMARY_API_KEY=... python -m evals.run_evals    # 30 real-model cases
+PRIMARY_API_KEY=... python -m evals.run_evals    # 34 real-model cases
 ```
 
 CI runs the tests on every push and PR. On `main` and on demand it also runs
