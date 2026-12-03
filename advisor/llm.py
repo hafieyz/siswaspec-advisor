@@ -67,7 +67,8 @@ class OpenAICompatibleModel:
     async def stream(self, messages: list[dict], tools: list[dict]) -> AsyncIterator[Chunk]:
         resp = await self._client.chat.completions.create(
             model=self.cfg.model, messages=messages, tools=tools or None,
-            temperature=0.3, stream=True, stream_options={'include_usage': True},
+            temperature=0.3, max_tokens=self.cfg.max_reply_tokens,
+            stream=True, stream_options={'include_usage': True},
         )
         calls: dict[int, dict] = {}
         usage = None

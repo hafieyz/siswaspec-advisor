@@ -38,6 +38,10 @@ class ModelConfig:
     # USD per million tokens, used to keep the daily spend total.
     usd_per_m_input: float
     usd_per_m_output: float
+    # Output limit per model call (text plus tool-call arguments). A reply
+    # coaxed into an off-topic essay stops here instead of running up the
+    # bill; a normal answer with three cards uses about 200-300.
+    max_reply_tokens: int = 600
 
     @property
     def configured(self) -> bool:
@@ -74,6 +78,7 @@ def load_settings() -> Settings:
             api_key=_env('PRIMARY_API_KEY'),
             usd_per_m_input=_float('PRIMARY_USD_PER_M_INPUT', 0.14),
             usd_per_m_output=_float('PRIMARY_USD_PER_M_OUTPUT', 0.28),
+            max_reply_tokens=_int('MAX_REPLY_TOKENS', 600),
         ),
         backup=ModelConfig(
             base_url=_env('BACKUP_BASE_URL'),
@@ -81,6 +86,7 @@ def load_settings() -> Settings:
             api_key=_env('BACKUP_API_KEY'),
             usd_per_m_input=_float('BACKUP_USD_PER_M_INPUT', 0.0),
             usd_per_m_output=_float('BACKUP_USD_PER_M_OUTPUT', 0.0),
+            max_reply_tokens=_int('MAX_REPLY_TOKENS', 600),
         ),
         allowed_origins=[o.strip() for o in
                          _env('ADVISOR_ALLOWED_ORIGINS', 'https://siswaspec.netlify.app').split(',')
