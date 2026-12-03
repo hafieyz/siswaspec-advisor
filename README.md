@@ -18,7 +18,7 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 
 | Module | Job |
 |---|---|
-| `advisor/app.py` | HTTP: `GET /health`, `POST /agent`, `POST /event`, CORS, refusal checks |
+| `advisor/app.py` | HTTP: `GET /health`, `POST /agent`, `POST /event`, `GET /match`, CORS, refusal checks |
 | `advisor/agent.py` | One run: sanitise history, tool loop, AG-UI events |
 | `advisor/ranking.py` | Hard filters (budget, minimum specs, OS, GPU) and scoring |
 | `advisor/catalog.py` | Loads and refreshes listings, specs, reviews, requirements |
@@ -97,6 +97,7 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `hero_prompt` | A question is asked from the homepage hero (box or example chip) |
 | `card_shopee_click` | A laptop card in the chat is clicked through to Shopee |
 | `quickmatch_completed` | Quick Match shows its results |
+| `quickmatch_shopee_click` | A spec-based Quick Match result is clicked through to Shopee |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
 
@@ -109,6 +110,29 @@ Before the first deploy with this endpoint, run
 `migrations/2026-12-04_advisor_event_counts.sql` as the database owner. It
 only widens a CHECK constraint. Its comments show queries for reading the
 counts.
+
+## Quick Match (`GET /match`)
+
+`GET /match?category=CS&budget=4000&priority=balanced` returns Quick Match
+results from laptops on sale, for categories with too few graduate reviews.
+
+- **Same answer as the AI:** it runs the same `ranking.search` as the AI's
+  `search_laptops` and returns the same cards the chat shows (display name,
+  score, checks).
+- **Response:** `{category, budgetRm, preference, pricesAsOf, nothingFits,
+  listings, cheapestMeetingMinimum}`.
+  - `listings` holds up to 3 cards within budget.
+  - When nothing fits, `cheapestMeetingMinimum` is the cheapest card that
+    meets the course minimum, flagged `overBudget`.
+- **Cheap to serve:** no model call, no spending, no chat quota, and nothing
+  is stored.
+- **Validation:** `category` must be one of the course categories, and
+  `budget` must be from RM300 to RM50,000. `priority` is empty, `balanced`,
+  `performance` or `light`. Anything else gets a 400.
+- **Other responses:** 503 while the catalog isn't loaded; 429 over the
+  per-IP limit (`matches_per_ip_per_window`, 60 per 10 minutes, kept in
+  memory).
+- **Caching:** `Cache-Control: public, max-age=300`.
 
 ## Tests
 

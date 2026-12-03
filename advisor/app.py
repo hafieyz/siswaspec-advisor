@@ -1,5 +1,6 @@
-"""HTTP layer: GET /health, POST /agent (the AG-UI run endpoint) and POST /event
-(cookieless redesign counts; see the handler).
+"""HTTP layer: GET /health, POST /agent (the AG-UI run endpoint), POST /event
+(cookieless redesign counts) and GET /match (Quick Match without the model);
+see each handler.
 
 Order of checks for every run, cheapest first, none of which call the model:
   1. body is a valid AG-UI RunAgentInput   (else HTTP 422)
@@ -23,20 +24,21 @@ from ag_ui.core import RunAgentInput, RunErrorEvent, RunStartedEvent
 from ag_ui.encoder import EventEncoder
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from .agent import RunRejected, RunState, run_agent, sanitize_history
+from .agent import MAX_BUDGET, MIN_BUDGET, RunRejected, RunState, quick_match, run_agent, sanitize_history
 from .catalog import Catalog, http_fetcher
 from .config import Settings, load_settings
 from .limits import EventRateLimiter, Limits, MemoryLimits, PostgresLimits, hash_ip
 from .llm import ChatModel, build_model
+from .prompts import PREFERENCES
 
 log = logging.getLogger('advisor')
 
 # Events the site may count with POST /event. chat_started is not here: /agent
 # counts it on the server for every first message, whichever button opened the
 # chat, which is more reliable than trusting the browser.
-EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed'})
+EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 'quickmatch_shopee_click'})
 MAX_EVENT_BODY = 512
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s %(message)s')
 
@@ -116,6 +118,32 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
         if event_limiter.allow(hash_ip(client_ip(request), settings.ip_hash_salt)):
             await bg(limits.count, 'event', name)
         return Response(status_code=204)
+
+    match_limiter = EventRateLimiter(settings.matches_per_ip_per_window, settings.event_window_seconds)
+
+    @app.get('/match')
+    async def match(request: Request, category: str = '', budget: str = '', priority: str = ''):
+        """Quick Match results from laptops on sale: deterministic, no model
+        call, nothing stored. A plain GET with no custom headers, so the
+        browser sends no CORS preflight."""
+        if not catalog.ready:
+            await catalog.ensure_fresh()
+            if not catalog.ready:
+                return JSONResponse({'error': 'unavailable'}, status_code=503)
+        data = catalog.data
+        try:
+            budget_rm = float(budget)
+        except ValueError:
+            budget_rm = float('nan')
+        if category not in data.requirements or not MIN_BUDGET <= budget_rm <= MAX_BUDGET:
+            return JSONResponse({'error': 'bad_request'}, status_code=400)
+        if priority not in ('', *PREFERENCES):
+            return JSONResponse({'error': 'bad_request'}, status_code=400)
+        if not match_limiter.allow(hash_ip(client_ip(request), settings.ip_hash_salt)):
+            return JSONResponse({'error': 'limited'}, status_code=429)
+        body = quick_match(data, category, budget_rm, priority or None)
+        # Prices change at most hourly; a short cache saves repeat work.
+        return JSONResponse(body, headers={'Cache-Control': 'public, max-age=300'})
 
     @app.get('/health')
     async def health():

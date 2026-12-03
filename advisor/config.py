@@ -67,6 +67,8 @@ class Settings:
     # POST /event: per hashed IP, held in memory only (UI/UX spec, Measurement)
     events_per_ip_per_window: int = 30
     event_window_seconds: int = 600
+    # GET /match (Quick Match): per hashed IP, same window, in memory only
+    matches_per_ip_per_window: int = 60
     extra: dict = field(default_factory=dict)
 
 
