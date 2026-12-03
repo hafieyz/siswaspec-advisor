@@ -109,7 +109,7 @@ Chats started are already counted by `/agent` (`name = 'chat_started'`).
 ### Phone or desktop
 
 The site also sends `"phone": true` or `"phone": false` with each event, and
-`forwardedProps.phone` with a chat's first message. **"Phone" means the browser
+`forwardedProps.phone` with every chat request (the advisor reads it on a chat's first message only). **"Phone" means the browser
 window was 640px wide or less when the event was sent**, not the device type,
 so a desktop window narrowed to 600px counts as phone. This is on purpose: it
 matches the site's phone layout. Don't change it to read the user agent.
