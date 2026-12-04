@@ -50,8 +50,17 @@ The system prompt tells the model to decline off-topic requests (assignments, es
 
 `RUN_STARTED`, `TEXT_MESSAGE_START/CONTENT/END`, `TOOL_CALL_START/ARGS/END`
 for `show_laptops` (`{listings, pricesAsOf, category, budgetRm}`) and
-`add_to_compare` (`{listing}`), then `RUN_FINISHED`, or `RUN_ERROR` with a
+`add_to_compare` (`{listing}`) and `ask_for` (`{need}`), then `RUN_FINISHED`, or `RUN_ERROR` with a
 `code`:
+
+**Step signals and ask_for** (motion round): around each phase the advisor sends
+`STEP_STARTED` / `STEP_FINISHED` with a `stepName` of `course_requirements`,
+`search_laptops` or `compose` (the model writing its recommendation after a
+search). Only the name is sent, never a tool's arguments or result; the chat's
+thinking orb shows it. When the model asks for the course or budget it also calls
+`ask_for` with `need` = `course`, `budget` or `both`, and the site offers
+quick-reply chips (their text lives in the site). Older copies of the site ignore
+both.
 
 | code | Meaning | Site shows |
 |---|---|---|
@@ -107,6 +116,7 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `listing_shopee_click` | A Teroka Model listing is clicked through to Shopee |
 | `ask_from_nav` | A question sent after arriving from the header or phone-bar "Tanya AI" (counted instead of `hero_prompt` for that ask) |
 | `ask_from_quickmatch` | A question sent after arriving from Quick Match's "Tak pasti? Tanya AI" (counted instead of `hero_prompt` for that ask) |
+| `followup_chip_click` | A follow-up chip under a chat reply is tapped |
 | `card_lazada_click` | A Lazada laptop card in the chat is clicked through to Lazada |
 | `listing_lazada_click` | A Teroka Model Lazada listing is clicked through to Lazada |
 | `quickmatch_lazada_click` | A spec-based Quick Match Lazada result is clicked through to Lazada |

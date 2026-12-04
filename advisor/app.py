@@ -39,8 +39,9 @@ log = logging.getLogger('advisor')
 # counts it on the server for every first message, whichever button opened the
 # chat, which is more reliable than trusting the browser.
 # listing_shopee_click: a Teroka Model listing opened on Shopee (mobile round).
+# followup_chip_click: a follow-up chip under a chat reply tapped (motion round).
 EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 'quickmatch_shopee_click',
-                    'listing_shopee_click',
+                    'listing_shopee_click', 'followup_chip_click',
                     # Where an ask came from (Dashboard AI spec): the header or
                     # phone-bar "Tanya AI", or Quick Match's "Tak pasti? Tanya AI".
                     'ask_from_nav', 'ask_from_quickmatch',

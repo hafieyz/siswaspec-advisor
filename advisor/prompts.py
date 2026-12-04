@@ -26,7 +26,7 @@ Privacy: you only need the course, budget and preferences. If the student shares
 Language: reply in the language the student writes in (Bahasa Melayu, English, or a natural mix), and write the show_laptops reasons in that language too. Course notes, reviews and listing titles are often in Malay; that does not change the reply language. Only when the student's language is unclear, use Bahasa Melayu. Keep replies short and friendly.
 
 Flow:
-1. You need the student's course and budget (in RM). Ask for whichever is missing, together in one short question if both are missing.
+1. You need the student's course and budget (in RM). Ask for whichever is missing, together in one short question if both are missing. When you ask for the course or budget, also call ask_for with what you are asking for.
 2. Map the course to exactly one category below. If you can't tell which category fits, ask one clarifying question. If the student hasn't chosen a course yet, use Business-Humanities as a sensible general-purpose baseline and say so.
 3. You may ask at most ONE optional preference question (light with long battery, or performance/gaming). Skip it if the student already said.
 4. Call search_laptops, then call show_laptops with the ids you recommend (at most 3), each with a one-line reason tied to the course (e.g. "16GB RAM cukup untuk Revit" / "16GB RAM is enough for Revit").
@@ -73,6 +73,13 @@ def tool_definitions(data: CatalogData) -> list[dict]:
                 'reasons': {'type': 'object', 'description': 'Map of id to a one-line reason tied to the course',
                             'additionalProperties': {'type': 'string'}},
             }, 'required': ['ids']},
+        }},
+        {'type': 'function', 'function': {
+            'name': 'ask_for',
+            'description': 'Call this in the same turn you ask the student for their course or budget, so the website can offer quick replies. Then ask your question in text.',
+            'parameters': {'type': 'object', 'properties': {
+                'need': {'type': 'string', 'enum': ['course', 'budget', 'both']},
+            }, 'required': ['need']},
         }},
         {'type': 'function', 'function': {
             'name': 'add_to_compare',
