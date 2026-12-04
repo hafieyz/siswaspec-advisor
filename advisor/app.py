@@ -35,6 +35,21 @@ from .prompts import PREFERENCES
 
 log = logging.getLogger('advisor')
 
+
+# Keep visitor IPs out of the logs: uvicorn's access line starts with the
+# client address, so blank it and keep the method, path and status. (Limits
+# only ever store a salted hash of the IP; see limits.hash_ip.)
+class _NoClientAddr(logging.Filter):
+    def filter(self, record):
+        if isinstance(record.args, tuple) and record.args:
+            record.args = ('-',) + record.args[1:]
+        return True
+
+
+_access_log = logging.getLogger('uvicorn.access')
+if not any(isinstance(f, _NoClientAddr) for f in _access_log.filters):
+    _access_log.addFilter(_NoClientAddr())
+
 # Events the site may count with POST /event. chat_started is not here: /agent
 # counts it on the server for every first message, whichever button opened the
 # chat, which is more reliable than trusting the browser.

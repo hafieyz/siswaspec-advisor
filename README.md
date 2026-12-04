@@ -81,6 +81,8 @@ for `show_laptops` (`{listings, pricesAsOf, category, budgetRm}`) and
 | `DAILY_CAP_USD` | `3.0` | Resets 00:00 MYT |
 | `MAX_REPLY_TOKENS` | `600` | Output limit per model call, both models |
 
+Visitor IPs are never logged: the uvicorn access log keeps the method, path and status but blanks the client address (`advisor/app.py`). Limits store only a salted hash of the IP.
+
 ## Deploy (Railway)
 
 1. Run the migration once against the SiswaSpecs Postgres, as the owner:
