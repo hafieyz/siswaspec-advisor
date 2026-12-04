@@ -121,3 +121,10 @@ def test_client_cannot_choose_the_suffix():
     assert beacon(client, {'name': 'hero_prompt@phone'}).status_code == 400
     assert beacon(client, {'name': 'hero_prompt', 'device': 'x'}).status_code == 204
     assert event_counts(limits) == {'hero_prompt': 1}
+
+
+# ------------------------------------------------------- motion round ----
+def test_followup_chip_click_is_counted():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'followup_chip_click', 'phone': True}).status_code == 204
+    assert event_counts(limits) == {'followup_chip_click@phone': 1}

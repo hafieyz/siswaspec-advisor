@@ -49,8 +49,17 @@ The system prompt tells the model to decline off-topic requests (assignments, es
 
 `RUN_STARTED`, `TEXT_MESSAGE_START/CONTENT/END`, `TOOL_CALL_START/ARGS/END`
 for `show_laptops` (`{listings, pricesAsOf, category, budgetRm}`) and
-`add_to_compare` (`{listing}`), then `RUN_FINISHED`, or `RUN_ERROR` with a
+`add_to_compare` (`{listing}`) and `ask_for` (`{need}`), then `RUN_FINISHED`, or `RUN_ERROR` with a
 `code`:
+
+**Step signals and ask_for** (motion round): around each phase the advisor sends
+`STEP_STARTED` / `STEP_FINISHED` with a `stepName` of `course_requirements`,
+`search_laptops` or `compose` (the model writing its recommendation after a
+search). Only the name is sent, never a tool's arguments or result; the chat's
+thinking orb shows it. When the model asks for the course or budget it also calls
+`ask_for` with `need` = `course`, `budget` or `both`, and the site offers
+quick-reply chips (their text lives in the site). Older copies of the site ignore
+both.
 
 | code | Meaning | Site shows |
 |---|---|---|
@@ -104,6 +113,7 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `quickmatch_completed` | Quick Match shows its results |
 | `quickmatch_shopee_click` | A spec-based Quick Match result is clicked through to Shopee |
 | `listing_shopee_click` | A Teroka Model listing is clicked through to Shopee |
+| `followup_chip_click` | A follow-up chip under a chat reply is tapped |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
 

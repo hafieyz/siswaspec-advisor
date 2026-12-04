@@ -45,3 +45,39 @@ def test_step_events_carry_no_arguments_or_results():
     assert step_evts
     for e in step_evts:
         assert set(e) <= {'type', 'stepName', 'timestamp', 'rawEvent'}
+
+
+# ---------------------------------------------------------------- ask_for ----
+import json  # noqa: E402
+
+from advisor.prompts import tool_definitions  # noqa: E402
+from conftest import catalog_data, of  # noqa: E402
+
+
+def ask_for_calls(evts):
+    names = {e['toolCallId']: e['toolCallName'] for e in of(evts, 'TOOL_CALL_START')}
+    return [json.loads(e['delta']) for e in of(evts, 'TOOL_CALL_ARGS') if names.get(e['toolCallId']) == 'ask_for']
+
+
+def test_ask_for_is_sent_to_the_site_as_a_tool_call():
+    model = FakeModel([tools(call('ask_for', need='budget')), text('Berapa bajet anda?')])
+    client, _ = make_client(model)
+    evts = events(post(client, run_input('Saya pelajar Senibina.')))
+    assert ask_for_calls(evts) == [{'need': 'budget'}]
+    assert ''.join(e['delta'] for e in of(evts, 'TEXT_MESSAGE_CONTENT')) == 'Berapa bajet anda?'
+
+
+def test_ask_for_with_a_bad_need_sends_nothing():
+    model = FakeModel([tools(call('ask_for', need='phone')), text('Apa kursus anda?')])
+    client, _ = make_client(model)
+    evts = events(post(client, run_input('hai')))
+    assert ask_for_calls(evts) == []
+    assert not [e for e in of(evts, 'TOOL_CALL_START') if e['toolCallName'] == 'ask_for']
+    tool_msgs = [m for m in model.received[1] if m['role'] == 'tool']
+    assert tool_msgs and 'error' in json.loads(tool_msgs[-1]['content'])
+
+
+def test_ask_for_is_offered_to_the_model():
+    defs = {t['function']['name']: t['function'] for t in tool_definitions(catalog_data())}
+    assert 'ask_for' in defs
+    assert defs['ask_for']['parameters']['properties']['need']['enum'] == ['course', 'budget', 'both']
