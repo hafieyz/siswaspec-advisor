@@ -123,6 +123,14 @@ def test_client_cannot_choose_the_suffix():
     assert event_counts(limits) == {'hero_prompt': 1}
 
 
+# ------------------------------------------ where asks come from (Dashboard AI) ---
+def test_ask_source_events_are_counted():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'ask_from_nav', 'phone': True}).status_code == 204
+    assert beacon(client, {'name': 'ask_from_quickmatch', 'phone': False}).status_code == 204
+    assert event_counts(limits) == {'ask_from_nav@phone': 1, 'ask_from_quickmatch@desktop': 1}
+
+
 # ------------------------------------------------------- motion round ----
 def test_followup_chip_click_is_counted():
     client, limits = make_client(FakeModel([]))
