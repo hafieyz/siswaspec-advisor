@@ -121,3 +121,11 @@ def test_client_cannot_choose_the_suffix():
     assert beacon(client, {'name': 'hero_prompt@phone'}).status_code == 400
     assert beacon(client, {'name': 'hero_prompt', 'device': 'x'}).status_code == 204
     assert event_counts(limits) == {'hero_prompt': 1}
+
+
+# ------------------------------------------ where asks come from (Dashboard AI) ---
+def test_ask_source_events_are_counted():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'ask_from_nav', 'phone': True}).status_code == 204
+    assert beacon(client, {'name': 'ask_from_quickmatch', 'phone': False}).status_code == 204
+    assert event_counts(limits) == {'ask_from_nav@phone': 1, 'ask_from_quickmatch@desktop': 1}

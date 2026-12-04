@@ -104,6 +104,8 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `quickmatch_completed` | Quick Match shows its results |
 | `quickmatch_shopee_click` | A spec-based Quick Match result is clicked through to Shopee |
 | `listing_shopee_click` | A Teroka Model listing is clicked through to Shopee |
+| `ask_from_nav` | A question sent after arriving from the header or phone-bar "Tanya AI" (counted instead of `hero_prompt` for that ask) |
+| `ask_from_quickmatch` | A question sent after arriving from Quick Match's "Tak pasti? Tanya AI" (counted instead of `hero_prompt` for that ask) |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
 
