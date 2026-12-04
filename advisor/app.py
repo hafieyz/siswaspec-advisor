@@ -43,7 +43,9 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     'listing_shopee_click',
                     # Where an ask came from (Dashboard AI spec): the header or
                     # phone-bar "Tanya AI", or Quick Match's "Tak pasti? Tanya AI".
-                    'ask_from_nav', 'ask_from_quickmatch'})
+                    'ask_from_nav', 'ask_from_quickmatch',
+                    # Lazada listings (Lazada spec): answer cards, Teroka, Quick Match.
+                    'card_lazada_click', 'listing_lazada_click', 'quickmatch_lazada_click'})
 MAX_EVENT_BODY = 512
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s %(message)s')
 
