@@ -49,7 +49,7 @@ The system prompt tells the model to decline off-topic requests (assignments, es
 ### Events the site handles
 
 `RUN_STARTED`, `TEXT_MESSAGE_START/CONTENT/END`, `TOOL_CALL_START/ARGS/END`
-for `show_laptops` (`{listings, pricesAsOf, category, budgetRm}`) and
+for `show_laptops` (`{listings, pricesAsOf, pricesAsOfByShop, category, budgetRm}`) and
 `add_to_compare` (`{listing}`), then `RUN_FINISHED`, or `RUN_ERROR` with a
 `code`:
 
@@ -162,8 +162,10 @@ results from laptops on sale, for categories with too few graduate reviews.
 - **Same answer as the AI:** it runs the same `ranking.search` as the AI's
   `search_laptops` and returns the same cards the chat shows (display name,
   score, checks).
-- **Response:** `{category, budgetRm, preference, pricesAsOf, nothingFits,
-  listings, cheapestMeetingMinimum}`.
+- **Response:** `{category, budgetRm, preference, pricesAsOf, pricesAsOfByShop,
+  nothingFits, listings, cheapestMeetingMinimum}`.
+  - `pricesAsOfByShop` is `{shopee, lazada}` price dates, only for shops with
+    listings; `pricesAsOf` stays the Shopee date for older site code.
   - `listings` holds up to 3 cards within budget.
   - When nothing fits, `cheapestMeetingMinimum` is the cheapest card that
     meets the course minimum, flagged `overBudget`.

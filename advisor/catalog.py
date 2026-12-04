@@ -110,6 +110,9 @@ class CatalogData:
     requirements: dict[str, Requirement] = field(default_factory=dict)
     image_base: str = ''
     prices_as_of: Optional[str] = None
+    # Price date per shop with listings ({'shopee': iso, 'lazada': iso}): the
+    # two shops are fetched on different days.
+    prices_as_of_by_shop: dict[str, str] = field(default_factory=dict)
 
 
 def _num(v, cast):
@@ -177,10 +180,19 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
         except (KeyError, TypeError, ValueError):
             continue
 
+    doc = models_doc or {}
+    shops = {x.shop for x in listings.values()}
+    by_shop = {}
+    shopee_date = doc.get('shopee_generated_at') or doc.get('generated_at')
+    if 'shopee' in shops and shopee_date:
+        by_shop['shopee'] = str(shopee_date)
+    if 'lazada' in shops and doc.get('lazada_generated_at'):
+        by_shop['lazada'] = str(doc['lazada_generated_at'])
     return CatalogData(
         listings=listings, reviews=reviews, requirements=reqs,
-        image_base=str((models_doc or {}).get('image_base') or ''),
-        prices_as_of=(models_doc or {}).get('generated_at'),
+        image_base=str(doc.get('image_base') or ''),
+        prices_as_of=doc.get('generated_at'),
+        prices_as_of_by_shop=by_shop,
     )
 
 
