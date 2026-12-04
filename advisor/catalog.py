@@ -2,7 +2,7 @@
 
 Four sources, all owned elsewhere (spec Q20: one source of truth, no copies in
 this repo):
-  - listings:     <site>/data/models.json        (Shopee refresh job)
+  - listings:     <site>/data/models.json        (Shopee refresh job + Lazada fetch)
   - specs:        <site>/data/model-specs.json   (spec-extraction workflow)
   - reviews:      <api>/api/submissions          (siswaspec-api)
   - requirements: <api>/api/course-requirements  (siswaspec-api)
@@ -22,11 +22,30 @@ import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable, Optional
 
+from urllib.parse import urlsplit
+
 import httpx
 
 log = logging.getLogger('advisor.catalog')
 
 OS_VALUES = ('windows', 'macos', 'chromeos', 'linux')
+
+# Lazada rows (shop "lazada", written by the site's Lazada fetch). Their photo
+# and tracking link are kept only on these hosts; the site's CSP and allow-lists
+# name the same ones.
+LAZADA_IMAGE_HOSTS = ('my-live-01.slatic.net', 'filebroker-cdn.lazada.com.my')
+LAZADA_LINK_HOSTS = ('c.lazada.com.my', 's.lazada.com.my', 'www.lazada.com.my')
+
+
+def _on_host(raw, hosts) -> Optional[str]:
+    """raw if it is an https URL on one of hosts, else None."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        u = urlsplit(raw)
+    except ValueError:
+        return None
+    return raw if u.scheme == 'https' and (u.hostname or '') in hosts else None
 
 
 @dataclass(frozen=True)
@@ -48,6 +67,10 @@ class Listing:
     # Clean product name from spec extraction ("ASUS Vivobook 15 X1504VA"),
     # built only from title words and validated there. None when unknown.
     display_name: Optional[str] = None
+    # "shopee" (also every row without a shop field) or "lazada".
+    shop: str = 'shopee'
+    # Lazada's full photo URL, only on LAZADA_IMAGE_HOSTS. Shopee uses image_hash.
+    image_url: Optional[str] = None
 
     @property
     def usable(self) -> bool:
@@ -109,7 +132,11 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
             continue
         s = specs.get(lid) or {}
         os_ = s.get('os') if s.get('os') in OS_VALUES else None
-        url = m.get('url') if isinstance(m.get('url'), str) and m['url'].startswith('https://') else None
+        shop = 'lazada' if m.get('shop') == 'lazada' else 'shopee'
+        if shop == 'lazada':
+            url = _on_host(m.get('url'), LAZADA_LINK_HOSTS)
+        else:
+            url = m.get('url') if isinstance(m.get('url'), str) and m['url'].startswith('https://') else None
         listings[lid] = Listing(
             id=lid, name=name, price_rm=price, url=url,
             image_hash=m.get('imageHash') if isinstance(m.get('imageHash'), str) else None,
@@ -120,6 +147,8 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
             gpu=s.get('gpu') if isinstance(s.get('gpu'), str) else None,
             os=os_, multi_variant=s.get('multiVariant') is True,
             display_name=s['displayName'] if isinstance(s.get('displayName'), str) and 0 < len(s['displayName']) <= 60 else None,
+            shop=shop,
+            image_url=_on_host(m.get('imageUrl'), LAZADA_IMAGE_HOSTS) if shop == 'lazada' else None,
         )
 
     reviews = []
