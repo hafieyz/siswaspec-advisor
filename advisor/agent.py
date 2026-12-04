@@ -194,11 +194,12 @@ def tool_search_laptops(state: RunState, args: dict) -> dict:
     def row(s, over_budget=False):
         state.allowed[s.listing.id] = {'over_budget': over_budget, 'scored': s}
         x = s.listing
-        return {'id': x.id, 'name': x.name, 'priceRm': x.price_rm, 'specs': _specs(x),
+        return {'id': x.id, 'name': x.name, 'shop': x.shop, 'priceRm': x.price_rm, 'specs': _specs(x),
                 'score': s.score, 'scoreParts': s.parts, 'overBudget': over_budget,
                 'matchedStudentReviews': _review_snippets(s.reviews)}
 
     out = {'category': cat, 'budgetRm': budget, 'pricesAsOf': state.data.prices_as_of,
+           'pricesAsOfByShop': state.data.prices_as_of_by_shop,
            'results': [row(s) for s in res.results], 'nothingFits': res.nothing_fits}
     if res.nothing_fits:
         out['cheapestMeetingMinimum'] = row(res.cheapest_meeting_specs, True) if res.cheapest_meeting_specs else None
@@ -225,7 +226,8 @@ def frontend_show_laptops(state: RunState, args: dict) -> tuple[Optional[dict], 
         return None, {'error': 'none of these ids came from search_laptops in this turn; call search_laptops first',
                       'dropped': dropped}
     state.shown.extend(c['id'] for c in cards)
-    payload = {'listings': cards, 'pricesAsOf': state.data.prices_as_of, **(state.last_search or {})}
+    payload = {'listings': cards, 'pricesAsOf': state.data.prices_as_of,
+               'pricesAsOfByShop': state.data.prices_as_of_by_shop, **(state.last_search or {})}
     return payload, {'shown': [c['id'] for c in cards], 'dropped': dropped}
 
 
@@ -261,7 +263,8 @@ def quick_match(data: CatalogData, category: str, budget: float, preference: Opt
     state = RunState(data=data, last_search={'category': category, 'budgetRm': budget})
     res = ranking.search(data, category, budget, preference)
     out = {'category': category, 'budgetRm': budget, 'preference': preference,
-           'pricesAsOf': data.prices_as_of, 'nothingFits': res.nothing_fits,
+           'pricesAsOf': data.prices_as_of, 'pricesAsOfByShop': data.prices_as_of_by_shop,
+           'nothingFits': res.nothing_fits,
            'listings': [_card(state, s.listing, s) for s in res.results]}
     if res.nothing_fits and res.cheapest_meeting_specs:
         c = res.cheapest_meeting_specs
