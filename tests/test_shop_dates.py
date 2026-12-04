@@ -94,7 +94,7 @@ def test_shown_cards_and_quick_match_carry_dates_per_shop(monkeypatch):
 
 
 def test_a_shop_whose_rows_are_all_unusable_gets_no_date():
-    # A Lazada row whose link fails the host check can never be shown, so the
-    # AI shouldn't be told about Lazada prices (review finding on #15).
-    bad = {**LZ, 'url': 'https://evil.example/s.AAA'}
-    assert data(DATES, SP, bad).prices_as_of_by_shop == {'shopee': '2026-07-01T00:00:00Z'}
+    # Rows without RAM or CPU are never searched or shown (Listing.usable), so
+    # a shop with only such rows gets no date in the prompt or payloads.
+    d = build_catalog({**DATES, 'models': [SP, LZ]}, {'specs': {SP['id']: SPECS}}, [], [])
+    assert d.prices_as_of_by_shop == {'shopee': '2026-07-01T00:00:00Z'}
