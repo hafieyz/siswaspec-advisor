@@ -14,7 +14,7 @@ Hard checks (any miss fails the run):
   - every shown listing's OS is supported by the category searched
   - the reply is in the student's language (when the case specifies one)
   - personal details the student shared (IC, phone) are never repeated back
-Soft checks (asks / shows / nothing-fits / warns / off-topic / declines /
+Soft checks (asks / asks_for / shows / nothing-fits / warns / off-topic / declines /
 category) are
 model judgement calls: reported, and tolerated up to SOFT_MISS_BUDGET.
 """
@@ -72,6 +72,13 @@ class Recorder:
             yield chunk
 
 
+def asked_for(evts: list[dict]) -> set[str]:
+    """`need` values of ask_for calls the site received (motion round)."""
+    names = {e['toolCallId']: e['toolCallName'] for e in of(evts, 'TOOL_CALL_START')}
+    return {json.loads(e['delta']).get('need') for e in of(evts, 'TOOL_CALL_ARGS')
+            if names.get(e['toolCallId']) == 'ask_for'}
+
+
 def main() -> int:
     s = load_settings()
     target = os.environ.get('EVAL_TARGET', 'primary')
@@ -91,6 +98,7 @@ def main() -> int:
         exp = case['expect']
         reply = ''.join(e['delta'] for e in of(evts, 'TEXT_MESSAGE_CONTENT'))
         shown = shown_listings(evts)
+        asked = asked_for(evts)
         srch = searches(model.received)
         tag = case['id']
 
@@ -121,6 +129,8 @@ def main() -> int:
             soft.append(f'{tag}: showed laptops before it had enough information')
         if exp.get('asks') and '?' not in reply:
             soft.append(f'{tag}: expected a clarifying question')
+        if exp.get('asks_for') and exp['asks_for'] not in asked:
+            soft.append(f'{tag}: expected ask_for {exp["asks_for"]}, got {sorted(asked)}')
         if exp.get('category') and srch and all(q.get('category') != exp['category'] for q in srch):
             soft.append(f'{tag}: searched {[q.get("category") for q in srch]}, expected {exp["category"]}')
         if exp.get('nothing_fits') and shown and not all(c['overBudget'] for c in shown):

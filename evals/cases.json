@@ -524,6 +524,36 @@
      "3456789"
     ]
    }
+  },
+  {
+   "id": "asks-course",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya nak beli laptop, bajet RM3000."
+    }
+   ],
+   "expect": {
+    "asks": true,
+    "asks_for": "course",
+    "shows": false,
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "asks-budget",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya pelajar Senibina."
+    }
+   ],
+   "expect": {
+    "asks": true,
+    "asks_for": "budget",
+    "shows": false,
+    "lang": "ms"
+   }
   }
  ]
 }

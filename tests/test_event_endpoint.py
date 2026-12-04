@@ -123,6 +123,13 @@ def test_client_cannot_choose_the_suffix():
     assert event_counts(limits) == {'hero_prompt': 1}
 
 
+# ------------------------------------------------------- motion round ----
+def test_followup_chip_click_is_counted():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'followup_chip_click', 'phone': True}).status_code == 204
+    assert event_counts(limits) == {'followup_chip_click@phone': 1}
+
+
 def test_lazada_clicks_are_counted_per_device():
     client, limits = make_client(FakeModel([]))
     for name in ('card_lazada_click', 'listing_lazada_click', 'quickmatch_lazada_click'):
