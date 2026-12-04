@@ -105,7 +105,7 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `quickmatch_completed` | Quick Match shows its results |
 | `quickmatch_shopee_click` | A spec-based Quick Match result is clicked through to Shopee |
 | `listing_shopee_click` | A Teroka Model listing is clicked through to Shopee |
-| `card_lazada_click` | A Lazada laptop card in a Dashboard answer is clicked through to Lazada |
+| `card_lazada_click` | A Lazada laptop card in the chat is clicked through to Lazada |
 | `listing_lazada_click` | A Teroka Model Lazada listing is clicked through to Lazada |
 | `quickmatch_lazada_click` | A spec-based Quick Match Lazada result is clicked through to Lazada |
 
