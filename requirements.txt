@@ -1,5 +1,8 @@
 ag-ui-protocol==1.0.0
 fastapi==0.165.0
+# fastapi's own dependency, pinned: 1.46.0 changed get_logger() and breaks
+# every request in fastapi 0.165.0 (fastapi/telemetry/_asgi.py).
+opentelemetry-api==1.45.3
 uvicorn[standard]==0.55.0
 httpx==0.29.0
 openai==3.62.2
