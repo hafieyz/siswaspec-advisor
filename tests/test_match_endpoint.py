@@ -3,7 +3,7 @@ spec, Phase 3a). It must give the same answer as the AI's search_laptops for
 the same course, budget and priority, so the two never disagree."""
 import json
 
-from conftest import SITE, FakeModel, call, events, make_client, run_input, shown_listings, text, tools
+from conftest import SITE, FakeModel, call, events, make_client, run_input, text, tools
 
 
 def get(client, ip='203.0.113.7', **params):
