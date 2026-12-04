@@ -22,7 +22,7 @@ from typing import AsyncIterator, Optional
 from ag_ui.core import (
     RunAgentInput, RunErrorEvent, RunFinishedEvent, RunStartedEvent,
     TextMessageContentEvent, TextMessageEndEvent, TextMessageStartEvent,
-    ToolCallArgsEvent, ToolCallEndEvent, ToolCallStartEvent,
+    StepFinishedEvent, StepStartedEvent, ToolCallArgsEvent, ToolCallEndEvent, ToolCallStartEvent,
 )
 
 from . import hardware, ranking
@@ -260,6 +260,9 @@ def quick_match(data: CatalogData, category: str, budget: float, preference: Opt
 SERVER_TOOLS = {'get_course_requirements': tool_get_course_requirements,
                 'search_laptops': tool_search_laptops}
 CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'add_to_compare': frontend_add_to_compare}
+# Step names the site may show while it waits (motion round spec, part B).
+# Only the name is streamed, never a tool's arguments or result.
+STEP_NAMES = {'get_course_requirements': 'course_requirements', 'search_laptops': 'search_laptops'}
 
 
 # ------------------------------------------------------------------- run ----
@@ -282,10 +285,16 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
         messages.append({'role': 'system', 'content': REPLY_NOTE[lang]})
     tools = tool_definitions(data)
     try:
+        searched_last_round = False
         for _ in range(max_rounds):
             msg_id: Optional[str] = None
             text_parts: list[str] = []
             calls: list[dict] = []
+            # After a search, the next model call writes the recommendation.
+            composing = searched_last_round
+            searched_last_round = False
+            if composing:
+                yield StepStartedEvent(step_name='compose')
             async for chunk in model.stream(messages, tools):
                 if isinstance(chunk, TextDelta) and chunk.text:
                     if msg_id is None:
@@ -300,6 +309,8 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
                     state.failover = state.failover or chunk.failover
             if msg_id:
                 yield TextMessageEndEvent(message_id=msg_id)
+            if composing:
+                yield StepFinishedEvent(step_name='compose')
             if not calls:
                 break
 
@@ -311,7 +322,11 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
             for c in calls:
                 args = parse_args(c['arguments'])
                 if c['name'] in SERVER_TOOLS:
+                    step = STEP_NAMES[c['name']]
+                    yield StepStartedEvent(step_name=step)
                     tool_result = SERVER_TOOLS[c['name']](state, args)
+                    yield StepFinishedEvent(step_name=step)
+                    searched_last_round = searched_last_round or c['name'] == 'search_laptops'
                 elif c['name'] in CLIENT_TOOLS:
                     payload, tool_result = CLIENT_TOOLS[c['name']](state, args)
                     if payload is not None:
