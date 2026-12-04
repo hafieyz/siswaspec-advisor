@@ -189,18 +189,24 @@ def score_all(candidates: list[Listing], req: Requirement, reviews: list[Review]
     headroom = {c.id: _headroom(c, req, preference) for c in candidates}
     value = {c.id: (0.2 + headroom[c.id]) / c.price_rm for c in candidates}
     best_value = max(value.values())
+    # Lazada has no rating or sales data. Its popularity part is the average of
+    # the Shopee candidates here (0.5 when there are none): no penalty, no boost.
+    shopee_pop = [_shopee(c) for c in candidates if c.shop != 'lazada']
+    neutral = sum(shopee_pop) / len(shopee_pop) if shopee_pop else 0.5
     out = []
     for c in candidates:
         matched = matching_reviews(c, reviews)
         parts = {
             'headroom': WEIGHTS['headroom'] * headroom[c.id],
             'value': WEIGHTS['value'] * value[c.id] / best_value,
-            'shopee': WEIGHTS['shopee'] * _shopee(c),
+            'shopee': WEIGHTS['shopee'] * (neutral if c.shop == 'lazada' else _shopee(c)),
             'reviews': WEIGHTS['reviews'] * (sum(r.rating for r in matched) / (5 * len(matched)) if matched else 0),
         }
         parts = {k: round(v, 1) for k, v in parts.items()}
         out.append(Scored(c, round(sum(parts.values()), 1), parts, matched))
-    out.sort(key=lambda s: (-s.score, s.listing.price_rm, s.listing.id))
+    # An exact tie goes to Lazada, whose price is the fresher snapshot. The
+    # commission rate is never read.
+    out.sort(key=lambda s: (-s.score, 0 if s.listing.shop == 'lazada' else 1, s.listing.price_rm, s.listing.id))
     return out
 
 

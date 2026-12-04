@@ -40,7 +40,9 @@ log = logging.getLogger('advisor')
 # chat, which is more reliable than trusting the browser.
 # listing_shopee_click: a Teroka Model listing opened on Shopee (mobile round).
 EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 'quickmatch_shopee_click',
-                    'listing_shopee_click'})
+                    'listing_shopee_click',
+                    # Lazada listings (Lazada spec): answer cards, Teroka, Quick Match.
+                    'card_lazada_click', 'listing_lazada_click', 'quickmatch_lazada_click'})
 MAX_EVENT_BODY = 512
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s %(message)s')
 
