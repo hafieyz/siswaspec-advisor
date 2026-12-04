@@ -32,6 +32,7 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 - **Budget is a hard filter.** `search_laptops` never returns a listing over budget. When nothing fits, it returns the cheapest listing that meets the minimum, flagged `overBudget`.
 - **Only real listings.** `show_laptops` only accepts ids that `search_laptops` returned **in the same run**. Anything else is dropped.
 - **Course compatibility.** Minimum RAM, storage and GPU, plus supported OS, come from `course_requirements`. Apple silicon counts as meeting the GPU requirement where macOS is supported.
+- **Lazada listings.** `models.json` rows with `shop: "lazada"` (no `shop` means Shopee) keep their photo and tracking link only on the Lazada hosts the site allows (`LAZADA_IMAGE_HOSTS`, `LAZADA_LINK_HOSTS` in `catalog.py`). Lazada has no rating or sales count, so its popularity part is the average of the Shopee candidates in the same search (0.5 when there are none). An exact tie goes to Lazada, whose price is the fresher snapshot. The commission rate is never read.
 - **No weak CPUs or GPUs.** Every CPU string is sorted into a level (entry, basic, capable, performance; `advisor/hardware.py`). Entry chips (Celeron, Intel N-series, Y-series, Ryzen 3, pre-8th-gen Intel) are never recommended. Architecture, Engineering, Multimedia-Film and Data-Science-AI need at least "capable" (`CPU_FLOOR` in `ranking.py`). Where a course needs a discrete GPU, MX-series and older chips don't count. A CPU or GPU that can't be placed ("i7", "NVIDIA (unspecified)") is allowed but earns no credit, so it ranks below known parts.
 - **No-name CPU claims aren't trusted.** A listing counts as a known laptop when spec extraction named it or its title has a laptop brand or line (ASUS, ThinkPad, EliteBook…; `KNOWN_BRAND` in `ranking.py`). Otherwise the CPU in the title is only the seller's claim: it counts as "basic" at most, and one that can't be placed counts as "entry", so it's never recommended. This stops RM1000 "NEW Core i9-8950HK" no-name laptops from ranking first.
 - **Scoring favours balanced laptops.** Headroom weighs the CPU most (50%), then RAM (20%) and GPU (20%), then storage (10%); RAM and storage stop counting at 2x the minimum. Value is headroom per ringgit, so 32GB on a weak chip doesn't win on "specs per ringgit".
@@ -114,6 +115,9 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `quickmatch_shopee_click` | A spec-based Quick Match result is clicked through to Shopee |
 | `listing_shopee_click` | A Teroka Model listing is clicked through to Shopee |
 | `followup_chip_click` | A follow-up chip under a chat reply is tapped |
+| `card_lazada_click` | A Lazada laptop card in the chat is clicked through to Lazada |
+| `listing_lazada_click` | A Teroka Model Lazada listing is clicked through to Lazada |
+| `quickmatch_lazada_click` | A spec-based Quick Match Lazada result is clicked through to Lazada |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
 
