@@ -181,7 +181,7 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
             continue
 
     doc = models_doc or {}
-    shops = {x.shop for x in listings.values()}
+    shops = {x.shop for x in listings.values() if x.usable}
     by_shop = {}
     shopee_date = doc.get('shopee_generated_at') or doc.get('generated_at')
     if 'shopee' in shops and shopee_date:

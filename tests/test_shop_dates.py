@@ -91,3 +91,10 @@ def test_shown_cards_and_quick_match_carry_dates_per_shop(monkeypatch):
     assert shown_listings(evts)[0]['id'] == 'lz-1'
     qm = quick_match(conftest.catalog_data(), 'CS', 3000, None)
     assert qm['pricesAsOfByShop'] == {'shopee': '2026-12-01T22:30:00+00:00', 'lazada': '2026-12-04T01:00:00Z'}
+
+
+def test_a_shop_whose_rows_are_all_unusable_gets_no_date():
+    # A Lazada row whose link fails the host check can never be shown, so the
+    # AI shouldn't be told about Lazada prices (review finding on #15).
+    bad = {**LZ, 'url': 'https://evil.example/s.AAA'}
+    assert data(DATES, SP, bad).prices_as_of_by_shop == {'shopee': '2026-07-01T00:00:00Z'}
