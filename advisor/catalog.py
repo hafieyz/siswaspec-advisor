@@ -20,6 +20,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 
 from urllib.parse import urlsplit
@@ -122,10 +123,36 @@ def _num(v, cast):
         return None
 
 
+def _age_days(iso, now: datetime) -> Optional[int]:
+    """Calendar days from an ISO date to now (UTC), or None if unreadable."""
+    try:
+        dt = datetime.fromisoformat(str(iso).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return (now.astimezone(timezone.utc).date() - dt.astimezone(timezone.utc).date()).days
+
+
 def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
-                  requirements: list) -> CatalogData:
-    """Pure: raw JSON documents in, validated catalog out. Bad rows are skipped."""
+                  requirements: list, max_age_days: Optional[int] = None,
+                  now: Optional[datetime] = None) -> CatalogData:
+    """Pure: raw JSON documents in, validated catalog out. Bad rows are skipped.
+
+    With max_age_days, a shop whose fetch date is older than that is left out
+    altogether: a months-old price is a wrong price. The site hides the same
+    listings from Cari Model. A shop with no readable date is kept."""
     specs = (specs_doc or {}).get('specs') or {}
+    doc = models_doc or {}
+    shop_dates = {'shopee': doc.get('shopee_generated_at') or doc.get('generated_at'),
+                  'lazada': doc.get('lazada_generated_at')}
+    stale = set()
+    if max_age_days is not None:
+        when = now or datetime.now(timezone.utc)
+        for shop_name, iso in shop_dates.items():
+            age = _age_days(iso, when) if iso else None
+            if age is not None and age > max_age_days:
+                stale.add(shop_name)
     listings: dict[str, Listing] = {}
     for m in (models_doc or {}).get('models') or []:
         if not isinstance(m, dict):
@@ -136,6 +163,8 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
         s = specs.get(lid) or {}
         os_ = s.get('os') if s.get('os') in OS_VALUES else None
         shop = 'lazada' if m.get('shop') == 'lazada' else 'shopee'
+        if shop in stale:
+            continue
         if shop == 'lazada':
             url = _on_host(m.get('url'), LAZADA_LINK_HOSTS)
         else:
@@ -180,18 +209,17 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
         except (KeyError, TypeError, ValueError):
             continue
 
-    doc = models_doc or {}
     shops = {x.shop for x in listings.values() if x.usable}
-    by_shop = {}
-    shopee_date = doc.get('shopee_generated_at') or doc.get('generated_at')
-    if 'shopee' in shops and shopee_date:
-        by_shop['shopee'] = str(shopee_date)
-    if 'lazada' in shops and doc.get('lazada_generated_at'):
-        by_shop['lazada'] = str(doc['lazada_generated_at'])
+    by_shop = {shop_name: str(iso) for shop_name, iso in shop_dates.items()
+               if shop_name in shops and iso}
+    prices_as_of = doc.get('generated_at')
+    # With a shop dropped, the one date quoted must be a shop still listed.
+    if stale and len(by_shop) == 1:
+        prices_as_of = next(iter(by_shop.values()))
     return CatalogData(
         listings=listings, reviews=reviews, requirements=reqs,
         image_base=str(doc.get('image_base') or ''),
-        prices_as_of=doc.get('generated_at'),
+        prices_as_of=prices_as_of,
         prices_as_of_by_shop=by_shop,
     )
 
@@ -199,7 +227,8 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
 Fetcher = Callable[[], Awaitable[CatalogData]]
 
 
-def http_fetcher(site_base: str, api_base: str, timeout: float = 20.0) -> Fetcher:
+def http_fetcher(site_base: str, api_base: str, timeout: float = 20.0,
+                 max_age_days: Optional[int] = None) -> Fetcher:
     async def fetch() -> CatalogData:
         async with httpx.AsyncClient(timeout=timeout) as client:
             async def get(url, default):
@@ -218,7 +247,7 @@ def http_fetcher(site_base: str, api_base: str, timeout: float = 20.0) -> Fetche
             )
             if models is None:
                 raise RuntimeError('models.json unavailable')
-            return build_catalog(models, specs, subs, reqs)
+            return build_catalog(models, specs, subs, reqs, max_age_days=max_age_days)
     return fetch
 
 

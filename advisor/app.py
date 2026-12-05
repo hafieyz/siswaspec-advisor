@@ -94,7 +94,8 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
                model: Optional[ChatModel] = None, limits: Optional[Limits] = None,
                refresh_in_background: bool = True) -> FastAPI:
     settings = settings or load_settings()
-    catalog = catalog or Catalog(http_fetcher(settings.site_base, settings.api_base),
+    catalog = catalog or Catalog(http_fetcher(settings.site_base, settings.api_base,
+                                              max_age_days=settings.listing_max_age_days),
                                  settings.catalog_refresh_seconds)
     model = model or build_model(settings.primary, settings.backup, settings.llm_timeout_seconds)
     if limits is None:
