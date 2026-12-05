@@ -145,3 +145,20 @@ def test_lazada_clicks_are_counted_per_device():
         assert beacon(client, {'name': name, 'phone': False}, ip='203.0.113.8').status_code == 204
     assert event_counts(limits) == {f'{n}@{d}': 1 for n in ('card_lazada_click', 'listing_lazada_click', 'quickmatch_lazada_click')
                                     for d in ('phone', 'desktop')}
+
+
+def test_hero_view_is_counted():
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'hero_view', 'phone': True}).status_code == 204
+    assert beacon(client, {'name': 'hero_view', 'phone': False}).status_code == 204
+    assert event_counts(limits) == {'hero_view@phone': 1, 'hero_view@desktop': 1}
+
+
+def test_hero_views_never_crowd_out_other_events():
+    # Page views are the most frequent event; many students behind one campus
+    # IP must not use up the limit that hero_prompt and the clicks rely on.
+    client, limits = make_client(FakeModel([]), events_per_ip_per_window=3)
+    for _ in range(6):
+        beacon(client, {'name': 'hero_view'})
+    beacon(client, {'name': 'hero_prompt'})
+    assert event_counts(limits) == {'hero_view': 3, 'hero_prompt': 1}

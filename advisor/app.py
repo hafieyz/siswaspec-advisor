@@ -61,7 +61,12 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     # phone-bar "Tanya AI", or Quick Match's "Tak pasti? Tanya AI".
                     'ask_from_nav', 'ask_from_quickmatch',
                     # Lazada listings (Lazada spec): answer cards, Teroka, Quick Match.
-                    'card_lazada_click', 'listing_lazada_click', 'quickmatch_lazada_click'})
+                    'card_lazada_click', 'listing_lazada_click', 'quickmatch_lazada_click',
+                    # A Dashboard page view (hero redesign spec): questions per view.
+                    'hero_view'})
+# Page views get their own per-IP limit, so many students behind one campus IP
+# can't use up the limit the questions and clicks are counted under.
+VIEW_EVENTS = frozenset({'hero_view'})
 MAX_EVENT_BODY = 512
 logging.basicConfig(level=logging.INFO, format='%(levelname)s %(name)s %(message)s')
 
@@ -128,6 +133,7 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
             return None
 
     event_limiter = EventRateLimiter(settings.events_per_ip_per_window, settings.event_window_seconds)
+    view_limiter = EventRateLimiter(settings.events_per_ip_per_window, settings.event_window_seconds)
 
     @app.post('/event')
     async def event(request: Request):
@@ -154,7 +160,8 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
             return Response(status_code=400)
         suffix = device_suffix(data.get('phone'))
         key = f'{name}@{suffix}' if suffix else name
-        if event_limiter.allow(hash_ip(client_ip(request), settings.ip_hash_salt)):
+        limiter = view_limiter if name in VIEW_EVENTS else event_limiter
+        if limiter.allow(hash_ip(client_ip(request), settings.ip_hash_salt)):
             await bg(limits.count, 'event', key)
         return Response(status_code=204)
 

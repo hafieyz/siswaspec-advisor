@@ -122,6 +122,7 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `card_lazada_click` | A Lazada laptop card in the chat is clicked through to Lazada |
 | `listing_lazada_click` | A Teroka Model Lazada listing is clicked through to Lazada |
 | `quickmatch_lazada_click` | A spec-based Quick Match Lazada result is clicked through to Lazada |
+| `hero_view` | The Dashboard is shown, once per page load (for questions per view). Has its own per-IP limit, so views never crowd out the other counts |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
 
