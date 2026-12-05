@@ -63,6 +63,9 @@ class Settings:
     history_window: int = 12
     max_tool_rounds: int = 5
     catalog_refresh_seconds: int = 3600
+    # A shop whose prices are older than this is left out of the catalog
+    # (the site hides it from Cari Model at the same age).
+    listing_max_age_days: int = 60
     llm_timeout_seconds: float = 45.0
     # POST /event: per hashed IP, held in memory only (UI/UX spec, Measurement)
     events_per_ip_per_window: int = 30
@@ -100,4 +103,5 @@ def load_settings() -> Settings:
         messages_per_ip_per_day=_int('MESSAGES_PER_IP_PER_DAY', 30),
         max_message_chars=_int('MAX_MESSAGE_CHARS', 500),
         daily_cap_usd=_float('DAILY_CAP_USD', 3.0),
+        listing_max_age_days=_int('LISTING_MAX_AGE_DAYS', 60),
     )

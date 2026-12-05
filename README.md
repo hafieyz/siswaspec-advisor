@@ -88,6 +88,7 @@ both.
 | `MESSAGES_PER_IP_PER_DAY` | `30` | |
 | `MAX_MESSAGE_CHARS` | `500` | |
 | `DAILY_CAP_USD` | `3.0` | Resets 00:00 MYT |
+| `LISTING_MAX_AGE_DAYS` | `60` | A shop whose prices are older than this is left out of Quick Match and the AI (the site hides it from Cari Model at the same age) |
 | `MAX_REPLY_TOKENS` | `600` | Output limit per model call, both models |
 
 Visitor IPs are never logged: the uvicorn access log keeps the method, path and status but blanks the client address (`advisor/app.py`). Limits store only a salted hash of the IP.
