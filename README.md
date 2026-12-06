@@ -126,6 +126,9 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `hero_view` | The Dashboard is shown, once per page load (for questions per view). Has its own per-IP limit, so views never crowd out the other counts |
 | `hero_review_click` | The Review invite above the Headline was tapped (opens Kongsi) |
 | `hero_review_card_click` | A Review strip card under the Example chips was tapped (opens that laptop's Reviews) |
+| `listing_whatsapp_share` | The WhatsApp button on a Teroka Listing card was tapped (opens WhatsApp with the laptop and its link) |
+| `answer_card_whatsapp_share` | The WhatsApp button on an Answer card was tapped |
+| `listing_compare_add` | A Teroka Listing card's Bandingkan button added the laptop to Bandingkan |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
 

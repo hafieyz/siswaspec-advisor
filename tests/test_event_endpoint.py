@@ -172,3 +172,17 @@ def test_review_invite_and_strip_clicks_are_counted():
     assert beacon(client, {'name': 'hero_review_click', 'phone': True}).status_code == 204
     assert beacon(client, {'name': 'hero_review_card_click', 'phone': False}).status_code == 204
     assert event_counts(limits) == {'hero_review_click@phone': 1, 'hero_review_card_click@desktop': 1}
+
+
+# ---------------------------------------------------------- WhatsApp share ---
+def test_whatsapp_share_and_listing_compare_taps_are_counted():
+    # WhatsApp share (owner, 2026-12-06): the WhatsApp button on Teroka
+    # Listing cards and on Answer cards, and the Bandingkan toggle on Teroka
+    # Listing cards.
+    client, limits = make_client(FakeModel([]))
+    for name, phone in (('listing_whatsapp_share', True), ('answer_card_whatsapp_share', True),
+                        ('listing_compare_add', False)):
+        assert beacon(client, {'name': name, 'phone': phone}).status_code == 204
+    assert event_counts(limits) == {'listing_whatsapp_share@phone': 1,
+                                    'answer_card_whatsapp_share@phone': 1,
+                                    'listing_compare_add@desktop': 1}
