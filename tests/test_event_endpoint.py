@@ -12,7 +12,7 @@ from advisor.limits import MemoryLimits
 
 from conftest import FakeModel, make_client
 
-SITE = 'https://siswaspec.netlify.app'
+SITE = 'https://siswaspecs.com'
 
 
 def beacon(client, body, origin=SITE, ip='203.0.113.7', content_type='text/plain;charset=UTF-8'):

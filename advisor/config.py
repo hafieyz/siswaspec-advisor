@@ -7,6 +7,11 @@ import os
 from dataclasses import dataclass, field
 
 
+# The site's primary domain, its www alias, and the old Netlify address (which
+# now redirects to the primary domain but may still be open in a tab).
+DEFAULT_ORIGINS = 'https://siswaspecs.com,https://www.siswaspecs.com,https://siswaspec.netlify.app'
+
+
 def _env(name: str, default: str = '') -> str:
     # A blank value means "not set": GitHub Actions passes an unset repository
     # variable (${{ vars.X }}) as an empty string, and Railway can hold blank
@@ -94,9 +99,9 @@ def load_settings() -> Settings:
             max_reply_tokens=_int('MAX_REPLY_TOKENS', 600),
         ),
         allowed_origins=[o.strip() for o in
-                         _env('ADVISOR_ALLOWED_ORIGINS', 'https://siswaspec.netlify.app').split(',')
+                         _env('ADVISOR_ALLOWED_ORIGINS', DEFAULT_ORIGINS).split(',')
                          if o.strip()],
-        site_base=_env('SITE_BASE', 'https://siswaspec.netlify.app').rstrip('/'),
+        site_base=_env('SITE_BASE', 'https://siswaspecs.com').rstrip('/'),
         api_base=_env('API_BASE', 'https://api-production-60dc.up.railway.app').rstrip('/'),
         database_url=_env('DATABASE_URL'),
         ip_hash_salt=_env('IP_HASH_SALT'),

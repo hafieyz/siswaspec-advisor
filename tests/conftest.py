@@ -16,7 +16,7 @@ from advisor.config import ModelConfig, Settings
 from advisor.limits import MemoryLimits
 from advisor.llm import TextDelta, ToolCalls, Usage
 
-SITE = 'https://siswaspec.netlify.app'
+SITE = 'https://siswaspecs.com'
 
 
 def L(id, name, price, ram, storage, cpu, gpu, os, rating=4.8, sold=100, mv=False, display=None):
