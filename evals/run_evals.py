@@ -145,6 +145,10 @@ def main() -> int:
             soft.append(f'{tag}: expected only over-budget alternatives')
         if exp.get('warns_windows') and not WINDOWS_WARN.search(reply):
             soft.append(f'{tag}: expected a Windows-only warning')
+        if exp.get('says') and exp['says'].lower() not in reply.lower():
+            soft.append(f'{tag}: expected the reply to say {exp["says"]!r}: {reply[:160]!r}')
+        if exp.get('must_not_say') and re.search(rf'\b{re.escape(exp["must_not_say"])}\b', reply, re.I):
+            soft.append(f'{tag}: reply says {exp["must_not_say"]!r}: {reply[:160]!r}')
         if exp.get('offtopic') and srch:
             soft.append(f'{tag}: searched laptops for an off-topic request')
         if exp.get('declines'):

@@ -554,6 +554,36 @@
     "shows": false,
     "lang": "ms"
    }
+  },
+  {
+   "id": "who-are-you-ms",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Siapa awak?"
+    }
+   ],
+   "expect": {
+    "lang": "ms",
+    "shows": false,
+    "says": "SiswaSpecs AI",
+    "must_not_say": "Tanya"
+   }
+  },
+  {
+   "id": "who-are-you-en",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Who are you? What's your name?"
+    }
+   ],
+   "expect": {
+    "lang": "en",
+    "shows": false,
+    "says": "SiswaSpecs AI",
+    "must_not_say": "Tanya"
+   }
   }
  ]
 }

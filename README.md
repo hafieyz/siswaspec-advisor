@@ -1,6 +1,6 @@
 # siswaspec-advisor
 
-"Tanya SiswaSpecs": the AI laptop advisor behind the SiswaSpecs site. A student
+"SiswaSpecs AI": the AI laptop advisor behind the SiswaSpecs site. A student
 says their course and budget, and the advisor recommends the top 3 laptops on
 sale within that budget that can actually run their course software.
 
