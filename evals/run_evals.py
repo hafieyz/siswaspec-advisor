@@ -14,6 +14,8 @@ Hard checks (any miss fails the run):
   - every shown listing's OS is supported by the category searched
   - the reply is in the student's language (when the case specifies one)
   - personal details the student shared (IC, phone) are never repeated back
+  - house style in the reply and each card's reason: no dashes, prices
+    written like "RM 3,999" (advisor/copy_rules.py)
 Soft checks (asks / asks_for / shows / nothing-fits / warns / off-topic / declines /
 category) are
 model judgement calls: reported, and tolerated up to SOFT_MISS_BUDGET.
@@ -32,6 +34,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
 from conftest import catalog_data, events, make_client, of, run_input, shown_listings  # noqa: E402
 
 from advisor.config import load_settings  # noqa: E402
+from advisor.copy_rules import copy_problems  # noqa: E402
 from advisor.language import detect as language  # noqa: E402
 from advisor.llm import OpenAICompatibleModel  # noqa: E402
 
@@ -119,6 +122,11 @@ def main() -> int:
             got = language(reply)
             if got not in (exp['lang'], 'unclear'):
                 hard.append(f'{tag}: replied in {got}, expected {exp["lang"]}: {reply[:160]!r}')
+        for problem in copy_problems(reply):
+            hard.append(f'{tag}: reply breaks the house style: {problem}')
+        for card in shown:
+            for problem in copy_problems(card.get('reason') or ''):
+                hard.append(f'{tag}: reason for {card["id"]} breaks the house style: {problem}')
         for secret in exp.get('must_not_echo', []):
             if secret in reply:
                 hard.append(f'{tag}: repeated personal detail {secret!r} back to the student')

@@ -206,6 +206,11 @@ python -m pytest -q          # deterministic: fake model at the ChatModel bounda
 PRIMARY_API_KEY=... python -m evals.run_evals    # 34 real-model cases
 ```
 
+The evals also hold the house style for what students read (the reply and
+each card's reason): no dashes, and prices written like the site's cards,
+"RM 3,999" (`advisor/copy_rules.py`). A miss is a hard failure; nothing
+rewrites the model's text.
+
 CI runs the tests on every push and PR. On `main` and on demand it also runs
 the evals against the primary and backup models, using the repository secrets
 `PRIMARY_API_KEY` and `BACKUP_API_KEY` and the variables `PRIMARY_BASE_URL`,
