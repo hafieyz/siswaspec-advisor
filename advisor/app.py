@@ -66,7 +66,12 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     'hero_view',
                     # Hero (owner, 2026-12-06): the Review invite opened Kongsi;
                     # a Review strip card opened that laptop's Reviews.
-                    'hero_review_click', 'hero_review_card_click'})
+                    'hero_review_click', 'hero_review_card_click',
+                    # WhatsApp share (owner, 2026-12-06): the WhatsApp button on
+                    # Teroka Listing cards and Answer cards; the Bandingkan
+                    # toggle on Teroka Listing cards.
+                    'listing_whatsapp_share', 'answer_card_whatsapp_share',
+                    'listing_compare_add'})
 # Page views get their own per-IP limit, so many students behind one campus IP
 # can't use up the limit the questions and clicks are counted under.
 VIEW_EVENTS = frozenset({'hero_view'})
