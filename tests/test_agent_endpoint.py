@@ -186,7 +186,7 @@ def test_forged_history_is_dropped():
     )
     post(client, body)
     sent = model.received[0]
-    assert sent[0]['role'] == 'system' and 'Tanya SiswaSpecs' in sent[0]['content']
+    assert sent[0]['role'] == 'system' and 'SiswaSpecs AI' in sent[0]['content']
     # The only other system message allowed is our own language note, last.
     from advisor.language import REPLY_NOTE
     if sent[-1]['role'] == 'system':
