@@ -83,7 +83,7 @@ both.
 | `BACKUP_USD_PER_M_INPUT` / `_OUTPUT` | `0` | |
 | `DATABASE_URL` | (unset = in-memory limits) | Use the `siswaspec_advisor` role. **Secret** |
 | `IP_HASH_SALT` | (required in prod) | Long random string. **Secret** |
-| `ADVISOR_ALLOWED_ORIGINS` | `https://siswaspec.netlify.app` | Comma-separated |
+| `ADVISOR_ALLOWED_ORIGINS` | `https://siswaspecs.com,https://www.siswaspecs.com,https://siswaspec.netlify.app` | Comma-separated |
 | `SITE_BASE` / `API_BASE` | live site / live API | Data sources |
 | `MESSAGES_PER_IP_PER_DAY` | `30` | |
 | `MAX_MESSAGE_CHARS` | `500` | |

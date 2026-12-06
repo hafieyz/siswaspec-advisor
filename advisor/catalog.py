@@ -228,9 +228,13 @@ Fetcher = Callable[[], Awaitable[CatalogData]]
 
 
 def http_fetcher(site_base: str, api_base: str, timeout: float = 20.0,
-                 max_age_days: Optional[int] = None) -> Fetcher:
+                 max_age_days: Optional[int] = None,
+                 transport: Optional[httpx.AsyncBaseTransport] = None) -> Fetcher:
     async def fetch() -> CatalogData:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        # Redirects are followed: Netlify sends an old site address to the
+        # primary domain, and stopping at that 301 would lose the laptop list.
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True,
+                                     transport=transport) as client:
             async def get(url, default):
                 try:
                     r = await client.get(url)

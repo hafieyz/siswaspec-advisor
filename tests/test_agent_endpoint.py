@@ -11,7 +11,7 @@ from advisor.llm import FailoverModel, TextDelta, Usage
 
 from conftest import FakeModel, call, events, make_client, of, run_input, shown_listings, text, tools
 
-SITE = 'https://siswaspec.netlify.app'
+SITE = 'https://siswaspecs.com'
 
 
 def post(client, body, ip='203.0.113.1'):
