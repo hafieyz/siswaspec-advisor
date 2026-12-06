@@ -162,3 +162,13 @@ def test_hero_views_never_crowd_out_other_events():
         beacon(client, {'name': 'hero_view'})
     beacon(client, {'name': 'hero_prompt'})
     assert event_counts(limits) == {'hero_view': 3, 'hero_prompt': 1}
+
+
+# ------------------------------------------------- Review invite and strip ---
+def test_review_invite_and_strip_clicks_are_counted():
+    # Hero: the Review invite opens Kongsi; a Review strip card opens that
+    # laptop's Reviews (owner, 2026-12-06).
+    client, limits = make_client(FakeModel([]))
+    assert beacon(client, {'name': 'hero_review_click', 'phone': True}).status_code == 204
+    assert beacon(client, {'name': 'hero_review_card_click', 'phone': False}).status_code == 204
+    assert event_counts(limits) == {'hero_review_click@phone': 1, 'hero_review_card_click@desktop': 1}

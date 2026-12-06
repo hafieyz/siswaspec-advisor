@@ -63,7 +63,10 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     # Lazada listings (Lazada spec): answer cards, Teroka, Quick Match.
                     'card_lazada_click', 'listing_lazada_click', 'quickmatch_lazada_click',
                     # A Dashboard page view (hero redesign spec): questions per view.
-                    'hero_view'})
+                    'hero_view',
+                    # Hero (owner, 2026-12-06): the Review invite opened Kongsi;
+                    # a Review strip card opened that laptop's Reviews.
+                    'hero_review_click', 'hero_review_card_click'})
 # Page views get their own per-IP limit, so many students behind one campus IP
 # can't use up the limit the questions and clicks are counted under.
 VIEW_EVENTS = frozenset({'hero_view'})
