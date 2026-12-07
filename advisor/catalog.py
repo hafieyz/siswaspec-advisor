@@ -34,7 +34,8 @@ OS_VALUES = ('windows', 'macos', 'chromeos', 'linux')
 # Lazada rows (shop "lazada", written by the site's Lazada fetch). Their photo
 # and tracking link are kept only on these hosts; the site's CSP and allow-lists
 # name the same ones.
-LAZADA_IMAGE_HOSTS = ('my-live-01.slatic.net', 'filebroker-cdn.lazada.com.my')
+# Must match the site's app.js LAZADA_IMAGE_HOSTS (and its _headers img-src).
+LAZADA_IMAGE_HOSTS = ('my-live-01.slatic.net', 'filebroker-cdn.lazada.com.my', 'sg-test-11.slatic.net')
 LAZADA_LINK_HOSTS = ('c.lazada.com.my', 's.lazada.com.my', 'www.lazada.com.my')
 
 

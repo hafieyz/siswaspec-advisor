@@ -29,6 +29,14 @@ def test_a_lazada_row_keeps_its_shop_link_and_photo():
     assert x.image_url == 'https://my-live-01.slatic.net/p/a.jpg'
 
 
+def test_a_lazada_photo_on_the_singapore_cdn_is_kept():
+    # About a quarter of the Lazada rows have their photo on sg-test-11.slatic.net;
+    # the site allows it (app.js LAZADA_IMAGE_HOSTS, _headers img-src), so the
+    # advisor must too, or those chat cards show the empty laptop icon.
+    x = build({**LZ, 'imageUrl': 'https://sg-test-11.slatic.net/p/d85e8629a02becf3d9a7b8c52e914baf.png'})['lz-1']
+    assert x.image_url == 'https://sg-test-11.slatic.net/p/d85e8629a02becf3d9a7b8c52e914baf.png'
+
+
 def test_a_lazada_photo_or_link_on_another_host_is_dropped():
     x = build({**LZ, 'imageUrl': 'https://evil.example/a.jpg', 'url': 'https://evil.example/s.AAA'})['lz-1']
     assert x.image_url is None
