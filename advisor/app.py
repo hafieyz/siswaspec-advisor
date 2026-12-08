@@ -3,6 +3,7 @@
 see each handler.
 
 Order of checks for every run, cheapest first, none of which call the model:
+  0. body no larger than MAX_AGENT_BODY_BYTES (else HTTP 413, before parsing)
   1. body is a valid AG-UI RunAgentInput   (else HTTP 422)
   2. catalog loaded                         (else RUN_ERROR unavailable)
   3. daily spending cap not reached         (else RUN_ERROR capped)
@@ -98,6 +99,53 @@ def client_ip(request: Request) -> str:
     return fwd.split(',')[0].strip() or (request.client.host if request.client else 'unknown')
 
 
+class BodyCap:
+    """Refuses a POST to `path` whose body is over `limit` bytes with 413,
+    before FastAPI reads or parses it (site audit, 2026-12-08).
+
+    Content-Length is checked first; the bytes that actually arrive are counted
+    too, so a chunked upload or a wrong Content-Length can't get past. The body
+    is held (at most `limit` bytes) and replayed to the app.
+    """
+
+    def __init__(self, app, path: str, limit: int):
+        self.app, self.path, self.limit = app, path, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http' or scope['method'] != 'POST' or scope['path'] != self.path:
+            return await self.app(scope, receive, send)
+        declared = dict(scope['headers']).get(b'content-length', b'')
+        if declared.isdigit() and int(declared) > self.limit:
+            return await self._too_large(scope, receive, send)
+        chunks, size = [], 0
+        while True:
+            message = await receive()
+            if message['type'] == 'http.disconnect':
+                return
+            chunk = message.get('body', b'')
+            size += len(chunk)
+            if size > self.limit:
+                return await self._too_large(scope, receive, send)
+            chunks.append(chunk)
+            if not message.get('more_body'):
+                break
+        body = b''.join(chunks)
+        sent = False
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {'type': 'http.request', 'body': body, 'more_body': False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+    async def _too_large(self, scope, receive, send):
+        await JSONResponse({'error': 'too_large'}, status_code=413,
+                           headers={'Connection': 'close'})(scope, receive, send)
+
+
 def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] = None,
                model: Optional[ChatModel] = None, limits: Optional[Limits] = None,
                refresh_in_background: bool = True) -> FastAPI:
@@ -127,6 +175,10 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
             task.cancel()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    # Starlette runs the last-added middleware first. BodyCap goes in before
+    # CORS so CORS wraps it: a 413 still carries the CORS headers and the site
+    # sees the status instead of an opaque network error.
+    app.add_middleware(BodyCap, path='/agent', limit=settings.max_agent_body_bytes)
     app.add_middleware(CORSMiddleware, allow_origins=settings.allowed_origins,
                        allow_methods=['GET', 'POST'], allow_headers=['Content-Type', 'Accept'],
                        max_age=600)

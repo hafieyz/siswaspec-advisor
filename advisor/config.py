@@ -64,6 +64,7 @@ class Settings:
     ip_hash_salt: str
     messages_per_ip_per_day: int = 30
     max_message_chars: int = 500
+    max_agent_body_bytes: int = 1_048_576
     daily_cap_usd: float = 3.0
     history_window: int = 12
     max_tool_rounds: int = 5
@@ -107,6 +108,7 @@ def load_settings() -> Settings:
         ip_hash_salt=_env('IP_HASH_SALT'),
         messages_per_ip_per_day=_int('MESSAGES_PER_IP_PER_DAY', 30),
         max_message_chars=_int('MAX_MESSAGE_CHARS', 500),
+        max_agent_body_bytes=_int('MAX_AGENT_BODY_BYTES', 1_048_576),
         daily_cap_usd=_float('DAILY_CAP_USD', 3.0),
         listing_max_age_days=_int('LISTING_MAX_AGE_DAYS', 60),
     )

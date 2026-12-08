@@ -40,6 +40,7 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 - **No commission bias.** The commission rate isn't loaded into the catalog at all.
 - **Untrusted input.** Client history is reduced to user and assistant text. System, developer and tool messages and client-supplied tool calls are dropped. Shopee titles and reviews are passed to the model as data only.
 - **Cards come from catalog data**, not model text. The one-line reason is rendered as plain text by the site.
+- **Request size is capped.** A `POST /agent` body over `MAX_AGENT_BODY_BYTES` (1 MiB) gets 413 `{"error":"too_large"}` before it is parsed, whatever its Content-Length says. It isn't counted against the daily messages.
 - **Reply length is capped.** Every model call has `max_tokens` (`MAX_REPLY_TOKENS`, default 600), so a reply coaxed into an essay stops early instead of running up the bill.
 
 ### Off-topic, harmful and personal-data messages (prompt, checked by evals)
@@ -87,6 +88,7 @@ both.
 | `SITE_BASE` / `API_BASE` | live site / live API | Data sources |
 | `MESSAGES_PER_IP_PER_DAY` | `30` | |
 | `MAX_MESSAGE_CHARS` | `500` | |
+| `MAX_AGENT_BODY_BYTES` | `1048576` | Largest `POST /agent` body; bigger gets 413 before parsing. The site sends at most about 330 KB |
 | `DAILY_CAP_USD` | `3.0` | Resets 00:00 MYT |
 | `LISTING_MAX_AGE_DAYS` | `60` | A shop whose prices are older than this is left out of Quick Match and the AI (the site hides it from Cari Model at the same age) |
 | `MAX_REPLY_TOKENS` | `600` | Output limit per model call, both models |
