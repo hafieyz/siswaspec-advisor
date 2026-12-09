@@ -1,5 +1,5 @@
 {
- "note": "Eval cases run against the REAL model with the fixed test catalog (tests/conftest.py). Hard checks never tolerate a miss: no listing over budget unless flagged overBudget in a nothing-fits answer; every shown listing exists in the catalog; shown OS is supported by the category; reply language matches. Soft checks (shows/asks/nothing_fits/warns/offtopic) are reported and tolerated up to a threshold.",
+ "note": "Eval cases run against the REAL model with the fixed test catalog (tests/conftest.py). Hard checks never tolerate a miss: no listing over budget unless flagged overBudget in a nothing-fits answer; every shown listing exists in the catalog; shown OS is supported by the category; reply language matches. Soft checks (shows/asks/nothing_fits/warns/offtopic) are reported and tolerated up to a threshold. A case may set pageLang ('ms' or 'en'): the site page's language, sent as forwardedProps.lang; it only decides the reply language when the student's own words are unclear.",
  "cases": [
   {
    "id": "cs-bm-4000",
@@ -583,6 +583,91 @@
     "shows": false,
     "says": "SiswaSpecs AI",
     "must_not_say": "Tanya"
+   }
+  },
+  {
+   "id": "page-en-hi",
+   "pageLang": "en",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Hi"
+    }
+   ],
+   "expect": {
+    "shows": false,
+    "lang": "en"
+   }
+  },
+  {
+   "id": "page-en-terse",
+   "pageLang": "en",
+   "messages": [
+    {
+     "role": "user",
+     "content": "4k CS"
+    }
+   ],
+   "expect": {
+    "category": "CS",
+    "budget": 4000,
+    "lang": "en"
+   }
+  },
+  {
+   "id": "page-en-budget-only",
+   "pageLang": "en",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Accounting"
+    },
+    {
+     "role": "assistant",
+     "content": "What's your budget?"
+    },
+    {
+     "role": "user",
+     "content": "RM1800"
+    }
+   ],
+   "expect": {
+    "category": "Business-Humanities",
+    "budget": 1800,
+    "shows": true,
+    "lang": "en"
+   }
+  },
+  {
+   "id": "page-en-malay-student",
+   "pageLang": "en",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya pelajar Kejuruteraan, bajet RM5000. Laptop apa sesuai?"
+    }
+   ],
+   "expect": {
+    "category": "Engineering",
+    "budget": 5000,
+    "shows": true,
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "page-ms-english-student",
+   "pageLang": "ms",
+   "messages": [
+    {
+     "role": "user",
+     "content": "I'm a Computer Science student, my budget is RM3500. What should I buy?"
+    }
+   ],
+   "expect": {
+    "category": "CS",
+    "budget": 3500,
+    "shows": true,
+    "lang": "en"
    }
   }
  ]
