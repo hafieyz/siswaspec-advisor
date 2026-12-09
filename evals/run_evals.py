@@ -96,7 +96,10 @@ def main() -> int:
     for case in cases:
         model = Recorder(OpenAICompatibleModel(cfg, timeout=60))
         client, limits = make_client(model, messages_per_ip_per_day=1000, daily_cap_usd=100)
-        evts = events(client.post('/agent', json=run_input(*case['messages'])))
+        body = run_input(*case['messages'])
+        if case.get('pageLang'):
+            body['forwardedProps'] = {'lang': case['pageLang']}
+        evts = events(client.post('/agent', json=body))
         cost += sum(limits.spend.values())
         exp = case['expect']
         reply = ''.join(e['delta'] for e in of(evts, 'TEXT_MESSAGE_CONTENT'))

@@ -28,7 +28,7 @@ from ag_ui.core import (
 from . import hardware, ranking
 from .catalog import CatalogData, Listing
 from .llm import ChatModel, Interrupted, ModelUnavailable, TextDelta, ToolCalls, Usage, parse_args
-from .language import REPLY_NOTE, student_language
+from .language import REPLY_NOTE, page_language, student_language
 from .prompts import PREFERENCES, system_prompt, tool_definitions
 
 log = logging.getLogger('advisor.agent')
@@ -298,7 +298,10 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
     # in the student's language", the model drifts into Malay because the
     # course notes and reviews it reads are Malay. A note placed after the
     # conversation is the instruction it sees last.
+    # When the student's words don't say ("4k CS"), the page they are on does.
     lang = student_language([m['content'] for m in history if m['role'] == 'user'])
+    if lang == 'unclear':
+        lang = page_language(input_data.forwarded_props) or lang
     if lang in REPLY_NOTE:
         messages.append({'role': 'system', 'content': REPLY_NOTE[lang]})
     tools = tool_definitions(data)

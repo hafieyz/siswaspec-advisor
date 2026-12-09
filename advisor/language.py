@@ -40,6 +40,16 @@ def student_language(user_texts: list[str]) -> str:
     return 'unclear'
 
 
+def page_language(forwarded_props) -> str | None:
+    """The site page's language ('ms' or 'en') sent as forwardedProps.lang.
+
+    Only a tie-breaker: used when the student's own messages are unclear
+    ("4k CS", "Hi"). Anything else the browser sends is ignored.
+    """
+    lang = forwarded_props.get('lang') if isinstance(forwarded_props, dict) else None
+    return lang if lang in ('ms', 'en') else None
+
+
 REPLY_NOTE = {
     'en': ("The student is writing in English. Reply in English only, including the one-line reasons "
            "in show_laptops, even though course notes, reviews and listing titles are in Malay."),

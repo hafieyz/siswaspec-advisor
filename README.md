@@ -134,6 +134,13 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
 
+### Page language
+
+The site sends `forwardedProps.lang` (`"ms"` or `"en"`, the page the student
+is on) with every chat request. It only breaks a tie: the reply follows the
+student's own words, and the page language is used when those are unclear
+("4k CS", "Hi"). Any other value is ignored.
+
 ### Phone or desktop
 
 The site also sends `"phone": true` or `"phone": false` with each event, and

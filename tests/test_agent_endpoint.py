@@ -406,3 +406,42 @@ def test_chat_started_without_a_flag_keeps_an_empty_key():
         body['forwardedProps'] = props
         post(client, body)
         assert started_keys(limits) == ['']
+
+
+def _with_page_lang(lang, *messages):
+    body = run_input(*messages)
+    body['forwardedProps'] = {'phone': False, 'lang': lang}
+    return body
+
+
+def test_unclear_message_on_the_english_page_gets_english():
+    model = FakeModel([[TextDelta('Hi!')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=_with_page_lang('en', 'Hi'))
+    assert 'Reply in English only' in _language_note(model)
+
+
+def test_unclear_message_on_the_malay_page_gets_malay():
+    model = FakeModel([[TextDelta('Hai!')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=_with_page_lang('ms', '4k CS'))
+    assert 'Balas dalam Bahasa Melayu' in _language_note(model)
+
+
+def test_a_clear_message_beats_the_page_language():
+    model = FakeModel([[TextDelta('Baik.')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=_with_page_lang('en', 'Saya pelajar Sains Komputer, bajet RM4000. Laptop apa sesuai?'))
+    assert 'Balas dalam Bahasa Melayu' in _language_note(model)
+    model = FakeModel([[TextDelta('Sure.')]])
+    client, _ = make_client(model)
+    client.post('/agent', json=_with_page_lang('ms', "I'm doing Software Engineering, budget RM3000. What should I get?"))
+    assert 'Reply in English only' in _language_note(model)
+
+
+def test_an_unknown_page_language_is_ignored():
+    for lang in ('fr', 'EN', 1, None, ['en']):
+        model = FakeModel([[TextDelta('Hai!')]])
+        client, _ = make_client(model)
+        client.post('/agent', json=_with_page_lang(lang, 'Hi'))
+        assert _language_note(model) is None, lang
