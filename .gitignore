@@ -5,3 +5,6 @@ venv/
 .env
 *.env
 .pytest_cache/
+
+# Graphify knowledge graph (local snapshot, rebuild with: graphify update .)
+graphify-out/
