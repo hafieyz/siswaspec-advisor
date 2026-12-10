@@ -168,3 +168,20 @@ def test_the_model_can_pass_the_course_and_pick_a_peer_group():
     assert 'course' in defs['get_course_requirements']['parameters']['properties']
     peers_def = defs['show_peers']['parameters']
     assert peers_def['required'] == ['category'] and 'course_group' in peers_def['properties']
+
+
+def test_course_and_budget_with_the_peer_step_has_room_to_show_cards():
+    """Course and budget in one message: requirements, peers, search, cards and
+    the reply take five model calls; one extra step must still end in cards."""
+    model = FakeModel([
+        tools(call('get_course_requirements', category='Business-Humanities', course='Culinary Arts')),
+        tools(call('show_peers', category='Business-Humanities', course_group='culinary arts management')),
+        tools(call('get_course_requirements', category='Business-Humanities')),
+        tools(call('search_laptops', category='Business-Humanities', budget_rm=3000)),
+        tools(call('show_laptops', ids=['win-16-512-igpu'])),
+        text('Ini pilihan.'),
+    ])
+    client, _ = make_client(model, submissions=PEERS)
+    evts = events(post(client, run_input('Culinary Arts, bajet RM 3,000')))
+    assert payloads(evts, 'show_laptops'), 'no cards: the run ran out of model rounds'
+    assert 'Ini pilihan.' in ''.join(e['delta'] for e in of(evts, 'TEXT_MESSAGE_CONTENT'))
