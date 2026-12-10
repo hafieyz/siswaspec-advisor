@@ -46,3 +46,10 @@ def test_the_prompt_and_reason_field_ask_for_the_house_style():
     show = next(t for t in tool_definitions(d) if t['function']['name'] == 'show_laptops')
     reasons = show['function']['parameters']['properties']['reasons']['description']
     assert 'RM 3,999' in reasons and 'dash' in reasons.lower()
+
+
+def test_a_word_glued_to_a_price_is_not_part_of_it():
+    # "RM 7,000.Kalau": a missing space after the full stop, not a "k" price.
+    assert copy_problems('Bajet RM 7,000.Kalau nak lebih ringan, cuba ini.') == []
+    assert copy_problems('Bajet RM4k.') == ['price "RM4k"']
+    assert copy_problems('Bajet RM 4k sahaja') == ['price "RM 4k"']

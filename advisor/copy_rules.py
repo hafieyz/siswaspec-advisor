@@ -16,7 +16,9 @@ import re
 DASHES = (('—', 'dash "—"'), ('–', 'dash "–"'), (' - ', 'dash " - "'))
 # "RM" then a number-ish run, with or without the space: everything a price
 # can look like, so the strict pattern below decides what is right.
-PRICE = re.compile(r'\bRM ?\d[\d,.]*[kK]?')
+# A trailing "k" counts only when it ends the word ("RM4k"), not when it
+# starts the next one ("RM 7,000.Kalau", a missing space after a full stop).
+PRICE = re.compile(r'\bRM ?\d[\d,.]*(?:[kK]\b)?')
 GOOD_PRICE = re.compile(r'RM \d{1,3}(?:,\d{3})*(?:\.\d{2})?')
 
 
