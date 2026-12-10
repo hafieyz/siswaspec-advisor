@@ -25,7 +25,7 @@ from ag_ui.core import (
     StepFinishedEvent, StepStartedEvent, ToolCallArgsEvent, ToolCallEndEvent, ToolCallStartEvent,
 )
 
-from . import hardware, ranking
+from . import hardware, peers, ranking
 from .catalog import CatalogData, Listing
 from .llm import ChatModel, Interrupted, ModelUnavailable, TextDelta, ToolCalls, Usage, parse_args
 from .language import REPLY_NOTE, page_language, student_language
@@ -34,7 +34,7 @@ from .prompts import PREFERENCES, system_prompt, tool_definitions
 log = logging.getLogger('advisor.agent')
 
 SHOPEE_IMAGE_HOST = 'https://down-my.img.susercontent.com/file/'
-FRONTEND_TOOLS = {'show_laptops', 'add_to_compare', 'ask_for'}
+FRONTEND_TOOLS = {'show_laptops', 'add_to_compare', 'ask_for', 'show_peers'}
 MAX_REASON_CHARS = 200
 MAX_ASSISTANT_CHARS = 2000
 MIN_BUDGET, MAX_BUDGET = 300, 50000
@@ -97,6 +97,9 @@ class RunState:
     last_search: Optional[dict] = None
     shown: list[str] = field(default_factory=list)
     categories_asked: set[str] = field(default_factory=set)
+    # The peer group show_peers showed: {'category', 'key', 'label'}; card
+    # badges follow it (peer-summary spec, rule 19).
+    peer_group: Optional[dict] = None
     cost_usd: float = 0.0
     failover: bool = False
 
@@ -151,7 +154,16 @@ def _card(state: RunState, x: Listing, scored=None, reason: str = '', over_budge
         'reason': reason[:MAX_REASON_CHARS],
         'overBudget': over_budget,
         'checks': _checks(state, x, over_budget),
+        'peers': _peer_badge(state, scored),
     }
+
+
+def _peer_badge(state: RunState, scored) -> Optional[dict]:
+    cat = (state.last_search or {}).get('category')
+    if not scored or not cat:
+        return None
+    g = state.peer_group if state.peer_group and state.peer_group['category'] == cat else {}
+    return peers.badge(scored.reviews, cat, g.get('key'), g.get('label'))
 
 
 # ----------------------------------------------------------------- tools ----
@@ -171,7 +183,9 @@ def tool_get_course_requirements(state: RunState, args: dict) -> dict:
         'minCpu': hardware.CPU_LEVEL_NAMES[ranking.cpu_floor(req.category)],
         'minGpuWhenRequired': (hardware.GPU_LEVEL_NAMES[ranking.GPU_FLOOR_WHEN_REQUIRED]
                                if req.needs_discrete_gpu else None),
-        'studentsInCategory': ranking.category_snapshot(state.data, cat),
+        # Who in this course (or category) has shared a laptop; the reply
+        # summarises it before the budget question (peer-summary spec).
+        'peers': peers.for_course(state.data, cat, str(args.get('course') or '')[:160]),
     }
 
 
@@ -240,6 +254,27 @@ def frontend_add_to_compare(state: RunState, args: dict) -> tuple[Optional[dict]
     return ({'listing': _card(state, x, a['scored'] if a else None)}, {'added': lid})
 
 
+def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
+    """The strip above the reply: how many students in the course group (or
+    the category) have shared a laptop. Counted here; the model only picks the
+    group, and only a group that exists in the data."""
+    cat = args.get('category')
+    if cat not in state.data.requirements:
+        return None, {'error': 'unknown category', 'categories': sorted(state.data.requirements)}
+    key = args.get('course_group') if isinstance(args.get('course_group'), str) and args.get('course_group') else None
+    payload = peers.strip(state.data, cat, key)
+    if payload is None:
+        return None, {'error': 'course_group must be a key from peers.courseGroups for this category; '
+                               'omit it to show the category count'}
+    state.peer_group = {'category': cat, 'key': key, 'label': payload.get('label')}
+    if payload['scope'] == 'none':
+        note = ('Nobody in this category has shared a laptop yet. Say so in one short line; '
+                'the website shows a button to share theirs.')
+    else:
+        note = 'The website shows this count. Now summarise these students in your reply.'
+    return payload, {'shown': payload['scope'], 'students': payload.get('students', 0), 'note': note}
+
+
 ASK_NEEDS = ('course', 'budget', 'both')
 
 
@@ -277,7 +312,7 @@ def quick_match(data: CatalogData, category: str, budget: float, preference: Opt
 SERVER_TOOLS = {'get_course_requirements': tool_get_course_requirements,
                 'search_laptops': tool_search_laptops}
 CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'add_to_compare': frontend_add_to_compare,
-                'ask_for': frontend_ask_for}
+                'ask_for': frontend_ask_for, 'show_peers': frontend_show_peers}
 # Step names the site may show while it waits (motion round spec, part B).
 # Only the name is streamed, never a tool's arguments or result.
 STEP_NAMES = {'get_course_requirements': 'course_requirements', 'search_laptops': 'search_laptops'}

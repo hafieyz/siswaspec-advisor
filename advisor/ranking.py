@@ -33,6 +33,7 @@ from .hardware import cpu_level, gpu_level
 TOP_N = 3
 
 WEIGHTS = {'headroom': 40, 'value': 30, 'shopee': 15, 'reviews': 15}
+REVIEWS_FOR_FULL_WEIGHT = 3
 
 # Lowest CPU level (advisor/hardware.py) each category accepts. Heavy software
 # (BIM, CAD, video editing, model training) needs at least "capable"; everyone
@@ -200,7 +201,11 @@ def score_all(candidates: list[Listing], req: Requirement, reviews: list[Review]
             'headroom': WEIGHTS['headroom'] * headroom[c.id],
             'value': WEIGHTS['value'] * value[c.id] / best_value,
             'shopee': WEIGHTS['shopee'] * (neutral if c.shop == 'lazada' else _shopee(c)),
-            'reviews': WEIGHTS['reviews'] * (sum(r.rating for r in matched) / (5 * len(matched)) if matched else 0),
+            # The average rating, scaled by how many reviews back it (full at
+            # 3), so one 5-star review can't beat three 4-star ones.
+            'reviews': WEIGHTS['reviews'] * (sum(r.rating for r in matched) / (5 * len(matched))
+                                             * min(len(matched), REVIEWS_FOR_FULL_WEIGHT) / REVIEWS_FOR_FULL_WEIGHT
+                                             if matched else 0),
         }
         parts = {k: round(v, 1) for k, v in parts.items()}
         out.append(Scored(c, round(sum(parts.values()), 1), parts, matched))
@@ -254,18 +259,3 @@ def search(data: CatalogData, category: str, budget_rm: float,
     cheapest = min(meeting, key=lambda x: (x.price_rm, x.id), default=None)
     scored_cheapest = score_all([cheapest], req, data.reviews, preference)[0] if cheapest else None
     return SearchResult([], True, scored_cheapest, 0)
-
-
-def category_snapshot(data: CatalogData, category: str, limit: int = 3) -> list[dict]:
-    """What students in this category report using: the most-reviewed models.
-
-    Only for "pelajar [category] lain biasanya guna..." summaries. It is never
-    attached to a specific listing.
-    """
-    groups: dict[str, list[Review]] = {}
-    for r in data.reviews:
-        if r.course_category == category:
-            groups.setdefault(f'{r.laptop_brand} {r.laptop_model}', []).append(r)
-    ranked = sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:limit]
-    return [{'model': k, 'reviews': len(v), 'avgRating': round(sum(r.rating for r in v) / len(v), 1)}
-            for k, v in ranked]

@@ -39,6 +39,13 @@ LAZADA_IMAGE_HOSTS = ('my-live-01.slatic.net', 'filebroker-cdn.lazada.com.my', '
 LAZADA_LINK_HOSTS = ('c.lazada.com.my', 's.lazada.com.my', 'www.lazada.com.my')
 
 
+def _price(raw) -> Optional[float]:
+    """A review's price in RM, or None when missing or not a sensible number."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    return float(raw) if 0 < raw < 100000 else None
+
+
 def _on_host(raw, hosts) -> Optional[str]:
     """raw if it is an https URL on one of hosts, else None."""
     if not isinstance(raw, str):
@@ -92,6 +99,10 @@ class Review:
     rating: int
     review_text: str
     university: str
+    # Free text as the student typed it ("Sarjana Muda Sains Komputer"); the
+    # peer summary groups on peers.clean_course of it.
+    course: str = ''
+    price_rm: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +203,8 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
                 course_category=str(r['courseCategory']), rating=int(r['rating']),
                 review_text=str(r.get('reviewText') or '')[:400],
                 university=str(r.get('university') or ''),
+                course=str(r.get('course') or '')[:160],
+                price_rm=_price(r.get('priceRm')),
             ))
         except (KeyError, TypeError, ValueError):
             continue

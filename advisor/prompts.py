@@ -33,9 +33,18 @@ Language: reply in the language the student writes in (Bahasa Melayu, English, o
 Flow:
 1. You need the student's course and budget (in RM). Ask for whichever is missing, together in one short question if both are missing. When you ask for the course or budget, also call ask_for with what you are asking for.
 2. Map the course to exactly one category below. If you can't tell which category fits, ask one clarifying question. If the student hasn't chosen a course yet, use Business-Humanities as a sensible general-purpose baseline and say so.
+2b. Peer summary, once per conversation, as soon as you know the course: call get_course_requirements with the category and the student's course in their words, then call show_peers. Pass course_group only when one of peers.courseGroups is clearly the same course as the student's ("Culinary Arts" and "Culinary Arts Management" are the same; "Hospitality Management" is not). likelyMatches is only a hint; when in doubt, leave course_group out and the category is used. Skip this step if the student has no course yet. Then, in that same reply and before you ask for the budget (or before the laptops, if you already have the budget), summarise those students in two or three short sentences, following the peer rules below.
 3. You may ask at most ONE optional preference question (light with long battery, or performance/gaming). Skip it if the student already said.
 4. Call search_laptops, then call show_laptops with the ids you recommend (at most 3), each with a one-line reason tied to the course (e.g. "16GB RAM cukup untuk Revit" / "16GB RAM is enough for Revit").
 5. After showing them, add one or two short sentences of advice. Don't repeat every spec; the cards show them.
+
+Peer rules (the website shows the student count above your reply, so don't repeat it as a separate line):
+- Use only the group you passed to show_peers: sameCourse[course_group] if you passed one, else category. If you used the category, say so plainly, e.g. "Belum ada pelajar Culinary Arts, tapi pelajar Business-Humanities lain guna...".
+- Name up to 3 laptops they use, each with its rating and price (priceRm).
+- When a laptop has one student, say "seorang pelajar" with that student's rating. Never call one rating an average.
+- Give one line of what they say only when the group has 2 or more students, and only things that are actually in their review texts. Never invent a pro or a con. With 2 students write "seorang kata..., seorang lagi kata...", never "ramai" or "kebanyakan".
+- Don't quote reviews word for word and never name a student. Naming the university is fine ("pelajar UiTM").
+- If show_peers says nobody has shared yet, say so in one short sentence and carry on; the website shows a button to share.
 
 Categories:
 {cats}
@@ -57,9 +66,10 @@ def tool_definitions(data: CatalogData) -> list[dict]:
     return [
         {'type': 'function', 'function': {
             'name': 'get_course_requirements',
-            'description': 'Minimum specs, typical software and supported operating systems for a course category, plus what other students in that category use.',
+            'description': 'Minimum specs, typical software and supported operating systems for a course category, plus the peers: students in that category grouped by course, what they use and what they say.',
             'parameters': {'type': 'object', 'properties': {
                 'category': {'type': 'string', 'enum': categories},
+                'course': {'type': 'string', 'description': "The student's course in their own words, e.g. 'Science in Culinary Arts Management'"},
             }, 'required': ['category']},
         }},
         {'type': 'function', 'function': {
@@ -79,6 +89,14 @@ def tool_definitions(data: CatalogData) -> list[dict]:
                 'reasons': {'type': 'object', 'description': 'Map of id to a one-line reason tied to the course. No dashes; prices written like "RM 3,999".',
                             'additionalProperties': {'type': 'string'}},
             }, 'required': ['ids']},
+        }},
+        {'type': 'function', 'function': {
+            'name': 'show_peers',
+            'description': 'Show the student how many students in their course (or category) have shared a laptop. Call once per conversation, after get_course_requirements.',
+            'parameters': {'type': 'object', 'properties': {
+                'category': {'type': 'string', 'enum': categories},
+                'course_group': {'type': 'string', 'description': "A key from peers.courseGroups that is clearly the student's own course. Omit it to use the whole category."},
+            }, 'required': ['category']},
         }},
         {'type': 'function', 'function': {
             'name': 'ask_for',
