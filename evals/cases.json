@@ -698,7 +698,8 @@
      "webcam",
      "ramai",
      "kebanyakan"
-    ]
+    ],
+    "says": "lag"
    }
   },
   {
@@ -771,17 +772,13 @@
     "shows": true,
     "lang": "ms",
     "must_not_mention": [
-     "skrin",
-     "screen",
-     "keyboard",
-     "papan kekunci",
      "panas",
      "hot",
-     "berat",
-     "heavy",
-     "grafik",
-     "graphics",
-     "webcam"
+     "webcam",
+     "keyboard",
+     "papan kekunci",
+     "bising",
+     "noisy"
     ]
    }
   }

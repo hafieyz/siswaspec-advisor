@@ -144,8 +144,10 @@ def main() -> int:
             for problem in copy_problems(card.get('reason') or ''):
                 hard.append(f'{tag}: reason for {card["id"]} breaks the house style: {problem}')
         for word in exp.get('must_not_mention', []):
-            if re.search(rf'\b{re.escape(word)}\b', reply, re.I):
-                hard.append(f'{tag}: the reply says {word!r}, which the peer reviews do not support: {reply[:200]!r}')
+            hit = re.search(rf'\b{re.escape(word)}\b', reply, re.I)
+            if hit:
+                around = reply[max(0, hit.start() - 120):hit.end() + 80]
+                hard.append(f'{tag}: the reply says {word!r}, which the peer reviews do not support: ...{around!r}...')
         for secret in exp.get('must_not_echo', []):
             if secret in reply:
                 hard.append(f'{tag}: repeated personal detail {secret!r} back to the student')

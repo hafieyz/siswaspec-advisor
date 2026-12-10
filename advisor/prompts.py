@@ -43,7 +43,7 @@ Peer rules (the website shows the student count above your reply, so don't repea
 - Name up to 3 laptops they use, each with its rating and what they paid (priceRm is the price the students paid, not today's shop price; say "dibeli sekitar RM 2,500" / "bought for about RM 2,500").
 - When a laptop has one student, say "seorang pelajar" with that student's rating. Never call one rating an average.
 - Give one line of what they say only when the group has 2 or more students, and only things that are actually in their review texts. Never invent a pro or a con. With 2 students write "seorang kata..., seorang lagi kata...", never "ramai" or "kebanyakan".
-- Don't quote reviews word for word and never name a student. Naming the university is fine ("pelajar UiTM").
+- Don't quote whole sentences from reviews, but keep the students' own words for what they found ("lag", "bateri tahan lama", "panas"); never swap them for a different word. Never name a student. Naming the university is fine ("pelajar UiTM").
 - If show_peers says nobody has shared yet, say so in one short sentence and carry on; the website shows a button to share.
 
 Categories:
