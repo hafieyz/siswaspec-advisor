@@ -185,3 +185,19 @@ def test_course_and_budget_with_the_peer_step_has_room_to_show_cards():
     evts = events(post(client, run_input('Culinary Arts, bajet RM 3,000')))
     assert payloads(evts, 'show_laptops'), 'no cards: the run ran out of model rounds'
     assert 'Ini pilihan.' in ''.join(e['delta'] for e in of(evts, 'TEXT_MESSAGE_CONTENT'))
+
+
+def test_show_peers_returns_the_summary_of_the_group_it_shows():
+    """The model may judge a group the same course even when code didn't flag
+    it as likely (a Malay name, say); it must still get that group's details
+    rather than a bare count."""
+    data = catalog_data(PEERS)
+    state = agent.RunState(data=data)
+    _, result = agent.frontend_show_peers(state, {'category': 'Business-Humanities',
+                                                  'course_group': 'hospitality management'})
+    assert result['peers']['students'] == 1
+    assert result['peers']['laptops'] == [{'model': 'HP Pavilion 14', 'students': 1, 'rating': 4, 'priceRm': 2800}]
+    _, result = agent.frontend_show_peers(state, {'category': 'Business-Humanities'})
+    assert result['peers']['students'] == 4
+    _, result = agent.frontend_show_peers(state, {'category': 'Health-Medicine'})
+    assert result['peers']['students'] == 0

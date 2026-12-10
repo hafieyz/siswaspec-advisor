@@ -272,7 +272,10 @@ def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], di
                 'the website shows a button to share theirs.')
     else:
         note = 'The website shows this count. Now summarise these students in your reply.'
-    return payload, {'shown': payload['scope'], 'students': payload.get('students', 0), 'note': note}
+    # The details of the group shown, whichever it is, so the summary never
+    # rests on a bare count (a group the model matched that code didn't flag).
+    return payload, {'shown': payload['scope'], 'students': payload.get('students', 0), 'note': note,
+                     'peers': peers.summary(peers.group_reviews(state.data, cat, key))}
 
 
 ASK_NEEDS = ('course', 'budget', 'both')

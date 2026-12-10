@@ -71,7 +71,9 @@ Management"; `advisor/peers.py`). The model then calls `show_peers`, passing a
 `course_group` only when one is clearly the student's course. The site gets
 `{scope, category, label, students, searchTerms}`, where `scope` is `course`,
 `category` or `none` (nobody has shared yet: the site shows a share button).
-Every number is counted in code. Cards carry `peers` (`{scope, label, students}`
+Every number is counted in code. The model's copy of the `show_peers` result also
+carries the shown group's summary (laptops, ratings, prices paid, review texts),
+which is all its reply may draw on. Cards carry `peers` (`{scope, label, students}`
 or `null`): students in that group whose review matches the card's brand and
 model. The review part of the score is the average rating, scaled by the number
 of matching reviews up to 3. Older copies of the site ignore `show_peers` and
