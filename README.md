@@ -51,7 +51,7 @@ The system prompt tells the model to decline off-topic requests (assignments, es
 
 `RUN_STARTED`, `TEXT_MESSAGE_START/CONTENT/END`, `TOOL_CALL_START/ARGS/END`
 for `show_laptops` (`{listings, pricesAsOf, pricesAsOfByShop, category, budgetRm}`) and
-`add_to_compare` (`{listing}`) and `ask_for` (`{need}`), then `RUN_FINISHED`, or `RUN_ERROR` with a
+`add_to_compare` (`{listing}`), `ask_for` (`{need}`) and `show_peers` (below), then `RUN_FINISHED`, or `RUN_ERROR` with a
 `code`:
 
 **Step signals and ask_for** (motion round): around each phase the advisor sends
@@ -62,6 +62,22 @@ thinking orb shows it. When the model asks for the course or budget it also call
 `ask_for` with `need` = `course`, `budget` or `both`, and the site offers
 quick-reply chips (their text lives in the site). Older copies of the site ignore
 both.
+
+**Peer summary** (site `docs/specs/peer-summary.md`): once the course is known,
+the model calls `get_course_requirements` with the student's `course` in their
+words. The result's `peers` groups the category's reviews by course name, cleaned
+so variants match ("Science in Culinary Arts Management" = "Culinary Arts
+Management"; `advisor/peers.py`). The model then calls `show_peers`, passing a
+`course_group` only when one is clearly the student's course. The site gets
+`{scope, category, label, students, searchTerms}`, where `scope` is `course`,
+`category` or `none` (nobody has shared yet: the site shows a share button).
+Every number is counted in code. The model's copy of the `show_peers` result also
+carries the shown group's summary (laptops, ratings, prices paid, review texts),
+which is all its reply may draw on. Cards carry `peers` (`{scope, label, students}`
+or `null`): students in that group whose review matches the card's brand and
+model. The review part of the score is the average rating, scaled by the number
+of matching reviews up to 3. Older copies of the site ignore `show_peers` and
+`peers`.
 
 | code | Meaning | Site shows |
 |---|---|---|

@@ -67,7 +67,10 @@ class Settings:
     max_agent_body_bytes: int = 1_048_576
     daily_cap_usd: float = 3.0
     history_window: int = 12
-    max_tool_rounds: int = 5
+    # Model calls per reply. Course and budget in one message take five
+    # (requirements, show_peers, search, show_laptops, the reply); the rest is
+    # slack so one extra step doesn't end the reply before the cards.
+    max_tool_rounds: int = 7
     catalog_refresh_seconds: int = 3600
     # A shop whose prices are older than this is left out of the catalog
     # (the site hides it from Cari Model at the same age).

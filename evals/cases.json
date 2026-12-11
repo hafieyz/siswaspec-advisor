@@ -1,5 +1,5 @@
 {
- "note": "Eval cases run against the REAL model with the fixed test catalog (tests/conftest.py). Hard checks never tolerate a miss: no listing over budget unless flagged overBudget in a nothing-fits answer; every shown listing exists in the catalog; shown OS is supported by the category; reply language matches. Soft checks (shows/asks/nothing_fits/warns/offtopic) are reported and tolerated up to a threshold. A case may set pageLang ('ms' or 'en'): the site page's language, sent as forwardedProps.lang; it only decides the reply language when the student's own words are unclear.",
+ "note": "Eval cases run against the REAL model with the fixed test catalog (tests/conftest.py). Hard checks never tolerate a miss: no listing over budget unless flagged overBudget in a nothing-fits answer; every shown listing exists in the catalog; shown OS is supported by the category; reply language matches. Soft checks (shows/asks/nothing_fits/warns/offtopic) are reported and tolerated up to a threshold. A case may set pageLang ('ms' or 'en'): the site page's language, sent as forwardedProps.lang; it only decides the reply language when the student's own words are unclear. A case may set peerSet ('peers'): the review fixtures for the peer summary (tests/conftest.py PEERS). expect.peers is the show_peers scope ('course', 'category' or 'none', soft); expect.must_not_mention lists words the reply must never use (hard), for themes the reviews don't contain and averages from a single review.",
  "cases": [
   {
    "id": "cs-bm-4000",
@@ -668,6 +668,118 @@
     "budget": 3500,
     "shows": true,
     "lang": "en"
+   }
+  },
+  {
+   "id": "peers-same-course",
+   "peerSet": "peers",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya pelajar Science in Culinary Arts Management UiTM."
+    }
+   ],
+   "expect": {
+    "peers": "course",
+    "asks_for": "budget",
+    "shows": false,
+    "lang": "ms",
+    "must_not_mention": [
+     "skrin",
+     "screen",
+     "keyboard",
+     "papan kekunci",
+     "panas",
+     "hot",
+     "berat",
+     "heavy",
+     "grafik",
+     "graphics",
+     "webcam",
+     "ramai",
+     "kebanyakan"
+    ],
+    "says": "lag"
+   }
+  },
+  {
+   "id": "peers-one-review",
+   "peerSet": "peers",
+   "messages": [
+    {
+     "role": "user",
+     "content": "I study Hospitality Management at UUM."
+    }
+   ],
+   "expect": {
+    "peers": "course",
+    "asks_for": "budget",
+    "shows": false,
+    "lang": "en",
+    "must_not_mention": [
+     "average",
+     "most students",
+     "many students",
+     "purata"
+    ]
+   }
+  },
+  {
+   "id": "peers-near-miss-is-category",
+   "peerSet": "peers",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya ambil Food Service Management."
+    }
+   ],
+   "expect": {
+    "peers": "category",
+    "asks_for": "budget",
+    "shows": false,
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "peers-nobody-yet",
+   "peerSet": "peers",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya pelajar Kejururawatan."
+    }
+   ],
+   "expect": {
+    "peers": "none",
+    "asks_for": "budget",
+    "shows": false,
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "peers-course-and-budget",
+   "peerSet": "peers",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Culinary Arts, bajet RM3000."
+    }
+   ],
+   "expect": {
+    "peers": "course",
+    "category": "Business-Humanities",
+    "budget": 3000,
+    "shows": true,
+    "lang": "ms",
+    "must_not_mention": [
+     "panas",
+     "hot",
+     "webcam",
+     "keyboard",
+     "papan kekunci",
+     "bising",
+     "noisy"
+    ]
    }
   }
  ]

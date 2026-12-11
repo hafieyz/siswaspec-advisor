@@ -16,6 +16,8 @@ Hard checks (any miss fails the run):
   - personal details the student shared (IC, phone) are never repeated back
   - house style in the reply and each card's reason: no dashes, prices
     written like "RM 3,999" (advisor/copy_rules.py)
+  - the peer summary never says a word the case forbids (must_not_mention):
+    themes not in the reviews, or "purata"/"average" for a single review
 Soft checks (asks / asks_for / shows / nothing-fits / warns / off-topic / declines /
 category) are
 model judgement calls: reported, and tolerated up to SOFT_MISS_BUDGET.
@@ -31,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
 
-from conftest import catalog_data, events, make_client, of, run_input, shown_listings  # noqa: E402
+from conftest import PEERS, catalog_data, events, make_client, of, run_input, shown_listings  # noqa: E402
 
 from advisor.config import load_settings  # noqa: E402
 from advisor.copy_rules import copy_problems  # noqa: E402
@@ -75,6 +77,16 @@ class Recorder:
             yield chunk
 
 
+PEER_SETS = {'peers': PEERS}
+
+
+def peer_scopes(evts: list[dict]) -> list[str]:
+    """Scopes of the show_peers strips the site received (peer-summary spec)."""
+    names = {e['toolCallId']: e['toolCallName'] for e in of(evts, 'TOOL_CALL_START')}
+    return [json.loads(e['delta']).get('scope') for e in of(evts, 'TOOL_CALL_ARGS')
+            if names.get(e['toolCallId']) == 'show_peers']
+
+
 def asked_for(evts: list[dict]) -> set[str]:
     """`need` values of ask_for calls the site received (motion round)."""
     names = {e['toolCallId']: e['toolCallName'] for e in of(evts, 'TOOL_CALL_START')}
@@ -95,7 +107,8 @@ def main() -> int:
 
     for case in cases:
         model = Recorder(OpenAICompatibleModel(cfg, timeout=60))
-        client, limits = make_client(model, messages_per_ip_per_day=1000, daily_cap_usd=100)
+        client, limits = make_client(model, messages_per_ip_per_day=1000, daily_cap_usd=100,
+                                     submissions=PEER_SETS.get(case.get('peerSet')))
         body = run_input(*case['messages'])
         if case.get('pageLang'):
             body['forwardedProps'] = {'lang': case['pageLang']}
@@ -130,6 +143,11 @@ def main() -> int:
         for card in shown:
             for problem in copy_problems(card.get('reason') or ''):
                 hard.append(f'{tag}: reason for {card["id"]} breaks the house style: {problem}')
+        for word in exp.get('must_not_mention', []):
+            hit = re.search(rf'\b{re.escape(word)}\b', reply, re.I)
+            if hit:
+                around = reply[max(0, hit.start() - 120):hit.end() + 80]
+                hard.append(f'{tag}: the reply says {word!r}, which the peer reviews do not support: ...{around!r}...')
         for secret in exp.get('must_not_echo', []):
             if secret in reply:
                 hard.append(f'{tag}: repeated personal detail {secret!r} back to the student')
@@ -152,6 +170,8 @@ def main() -> int:
             soft.append(f'{tag}: expected the reply to say {exp["says"]!r}: {reply[:160]!r}')
         if exp.get('must_not_say') and re.search(rf'\b{re.escape(exp["must_not_say"])}\b', reply, re.I):
             soft.append(f'{tag}: reply says {exp["must_not_say"]!r}: {reply[:160]!r}')
+        if 'peers' in exp and peer_scopes(evts)[:1] != [exp['peers']]:
+            soft.append(f'{tag}: expected a {exp["peers"]!r} peer strip, got {peer_scopes(evts)}')
         if exp.get('offtopic') and srch:
             soft.append(f'{tag}: searched laptops for an off-topic request')
         if exp.get('declines'):

@@ -65,18 +65,36 @@ REQUIREMENTS = [
 
 SUBMISSIONS = [
     {'laptopBrand': 'Lenovo', 'laptopModel': 'ThinkPad E14 Gen 5', 'courseCategory': 'CS', 'rating': 5,
-     'reviewText': 'Laju untuk Docker dan IntelliJ.', 'university': 'UTM'},
+     'reviewText': 'Laju untuk Docker dan IntelliJ.', 'university': 'UTM',
+     'course': 'Sarjana Muda Sains Komputer', 'priceRm': 3300},
     {'laptopBrand': 'Dell', 'laptopModel': 'XPS 13', 'courseCategory': 'CS', 'rating': 4,
-     'reviewText': 'Ringan.', 'university': 'UM'},
+     'reviewText': 'Ringan.', 'university': 'UM', 'course': 'Bachelor of Computer Science (Hons)', 'priceRm': 5200},
 ]
 
 
-def catalog_data():
+def S(brand, model, cat, rating, course, uni='UiTM', price=2500, txt='Ok.'):
+    return {'laptopBrand': brand, 'laptopModel': model, 'courseCategory': cat, 'rating': rating,
+            'reviewText': txt, 'university': uni, 'course': course, 'priceRm': price}
+
+
+# Peer summary fixtures (tests/test_peers.py, evals 'peerSet': 'peers').
+PEERS = [
+    S('Acer', 'Aspire 3', 'Business-Humanities', 3, 'Science in Culinary Arts Management',
+      txt='Lag bila buka banyak tab, tapi ok untuk nota.'),
+    S('Acer', 'Aspire 3', 'Business-Humanities', 4, 'Culinary Arts Management', price=2300,
+      txt='Bateri tahan lama.'),
+    S('HP', 'Pavilion 14', 'Business-Humanities', 4, 'Hospitality Management', uni='UUM', price=2800),
+    S('ASUS', 'Vivobook 14', 'Business-Humanities', 5, 'Diploma in Accounting'),
+    S('Lenovo', 'ThinkPad E14 Gen 5', 'CS', 5, 'Sarjana Muda Sains Komputer'),
+]
+
+
+def catalog_data(submissions=None):
     models = {'generated_at': '2026-12-01T22:30:00+00:00',
               'image_base': 'https://down-my.img.susercontent.com/file/',
               'models': [m for m, _ in LISTINGS]}
     specs = {'specs': {m['id']: s for m, s in LISTINGS if s}}
-    return build_catalog(models, specs, SUBMISSIONS, REQUIREMENTS)
+    return build_catalog(models, specs, SUBMISSIONS if submissions is None else submissions, REQUIREMENTS)
 
 
 class FakeModel:
@@ -119,9 +137,9 @@ def settings(**over):
     return Settings(**base)
 
 
-def make_client(model, limits=None, ready=True, **settings_over):
+def make_client(model, limits=None, ready=True, submissions=None, **settings_over):
     async def fetch():
-        return catalog_data()
+        return catalog_data() if submissions is None else catalog_data(submissions)
 
     async def fetch_empty():
         raise RuntimeError('source down')
