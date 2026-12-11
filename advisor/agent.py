@@ -272,7 +272,10 @@ def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], di
     state.peer_group = {'category': cat, 'key': key, 'label': payload.get('label')}
     # Shopee picks for this course group: shown with the course step only,
     # never ranked, never priced (site docs/specs/shopee-picks.md).
-    picks = [p for p in state.data.picks if cat in p.courses][:PICKS_PER_COURSE]
+    # Priced picks are in the ranking instead; missing ones may have dead links.
+    priced = {x.pick_id for x in state.data.listings.values() if x.pick_id}
+    picks = [p for p in state.data.picks
+             if cat in p.courses and p.id not in priced and p.id not in state.data.missing_picks][:PICKS_PER_COURSE]
     if picks:
         payload = {**payload, 'picks': [{'id': p.id, 'name': p.name, 'variant': p.variant, 'shopName': p.shop_name,
                                          'why': p.why, 'whyMs': p.why_ms, 'url': p.url} for p in picks]}
