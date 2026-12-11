@@ -8,7 +8,7 @@ from advisor.catalog import build_catalog
 from advisor.config import load_settings
 
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
-SP = {'id': 'm-1', 'name': 'ASUS Vivobook 14', 'priceRm': 2500, 'url': 'https://shopee.com.my/a'}
+SP = {'id': 'm-1', 'name': 'ASUS Vivobook 14', 'priceRm': 2500, 'url': 'https://invl.me/a', 'priceCheckedAt': NOW.isoformat()}
 LZ = {'id': 'lz-1', 'shop': 'lazada', 'name': 'Lenovo IdeaPad Slim 3', 'priceRm': 2400,
       'url': 'https://s.lazada.com.my/s.AAA'}
 SPECS = {'ramGb': 16, 'storageGb': 512, 'cpu': 'i5-1335U', 'gpu': None, 'os': 'windows', 'multiVariant': False}

@@ -10,7 +10,7 @@ import httpx
 
 from advisor import ranking
 from advisor.catalog import Catalog, build_catalog, http_fetcher
-from conftest import (LISTINGS, PEERS, REQUIREMENTS, FakeModel, call, events, of, run_input, settings, text, tools)
+from conftest import (CHECKED, LISTINGS, PEERS, REQUIREMENTS, FakeModel, call, events, of, run_input, settings, text, tools)
 from advisor.app import create_app
 from advisor.limits import MemoryLimits
 from fastapi.testclient import TestClient
@@ -95,7 +95,7 @@ def test_the_fetcher_reads_the_picks_file():
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if url == f'{site}/data/models.json':
-            return httpx.Response(200, json={'models': [{'id': 'm', 'name': 'Acer', 'priceRm': 1500}]})
+            return httpx.Response(200, json={'models': [{'id': 'm', 'name': 'Acer', 'priceRm': 1500, 'url': 'https://invl.me/m', 'priceCheckedAt': CHECKED}]})
         if url == f'{site}/data/shopee-picks.json':
             return httpx.Response(200, json=PICKS)
         if url == f'{site}/data/model-specs.json':
@@ -112,7 +112,7 @@ def test_a_missing_picks_file_does_not_sink_the_catalog():
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         if url == f'{site}/data/models.json':
-            return httpx.Response(200, json={'models': [{'id': 'm', 'name': 'Acer', 'priceRm': 1500}]})
+            return httpx.Response(200, json={'models': [{'id': 'm', 'name': 'Acer', 'priceRm': 1500, 'url': 'https://invl.me/m', 'priceCheckedAt': CHECKED}]})
         if url == f'{site}/data/shopee-picks.json':
             return httpx.Response(404)
         return httpx.Response(200, json={'specs': {}} if 'specs' in url else [])
@@ -162,3 +162,41 @@ def test_a_priced_pick_joins_the_budget_ranking():
     d = priced_data([priced_row('a')])
     res = ranking.search(d, 'Business-Humanities', 3000, None)
     assert 'm-1:a' in {s.listing.id for s in res.results}
+
+
+# --------------------------------------------- whole feed (site step 2) ----
+# Every laptop in the Shopee feed is a row now, not just the picks
+# (site docs/specs/shopee-picks.md, Whole feed). Any Shopee row needs an
+# invl.me link and a price checked within 48 hours, pick or not. A used
+# laptop is left out of Tanya's ranking. A "Dari RM X" price (priceFrom) is
+# the cheapest variant's, so the listing is multi-variant.
+
+def feed_row(id_='f', hours=2, url='https://invl.me/f', **extra):
+    return {'id': 'm-9:' + id_, 'shop': 'shopee', 'name': 'ASUS Vivobook 15 ' + id_, 'priceRm': 2400,
+            'priceCheckedAt': (NOW - timedelta(hours=hours)).isoformat(), 'url': url, **extra}
+
+
+def feed_data(rows):
+    models = {'generated_at': NOW.isoformat(), 'shopee_generated_at': NOW.isoformat(), 'models': rows}
+    return build_catalog(models, {'specs': {r['id']: SPEC for r in rows}}, PEERS, REQUIREMENTS, now=NOW, picks_doc=None)
+
+
+def test_a_feed_row_without_a_pick_is_a_listing_with_its_invl_me_link():
+    x = feed_data([feed_row('f')]).listings['m-9:f']
+    assert x.pick_id is None and x.url == 'https://invl.me/f' and x.price_rm == 2400
+
+
+def test_a_feed_row_needs_invl_me_and_a_fresh_check_like_a_pick():
+    d = feed_data([feed_row('old', hours=49), feed_row('plain', url='https://shopee.com.my/product/9/1'),
+                   {k: v for k, v in feed_row('nocheck').items() if k != 'priceCheckedAt'}])
+    assert d.listings == {}
+
+
+def test_a_used_laptop_is_left_out():
+    d = feed_data([feed_row('used', used=True), feed_row('new', used=False)])
+    assert list(d.listings) == ['m-9:new']
+
+
+def test_a_from_price_marks_the_listing_multi_variant():
+    d = feed_data([feed_row('a', priceFrom=True), feed_row('b')])
+    assert d.listings['m-9:a'].multi_variant and not d.listings['m-9:b'].multi_variant

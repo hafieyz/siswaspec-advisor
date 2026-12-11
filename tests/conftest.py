@@ -6,6 +6,7 @@ loop, tools, ranking and limits.
 """
 import json
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,8 +20,13 @@ from advisor.llm import TextDelta, ToolCalls, Usage
 SITE = 'https://siswaspecs.com'
 
 
+# A Shopee row as the site's daily feed job writes it: an invl.me link and a
+# price checked just now (site docs/specs/shopee-picks.md, Whole feed).
+CHECKED = datetime.now(timezone.utc).isoformat()
+
+
 def L(id, name, price, ram, storage, cpu, gpu, os, rating=4.8, sold=100, mv=False, display=None):
-    return ({'id': id, 'name': name, 'priceRm': price, 'url': f'https://shopee.com.my/{id}',
+    return ({'id': id, 'name': name, 'priceRm': price, 'url': f'https://invl.me/{id}', 'priceCheckedAt': CHECKED,
              'imageHash': f'img-{id}', 'ratingStar': rating, 'sold': sold, 'shopName': 'Shop',
              'commRate': 99.0},
             {'ramGb': ram, 'storageGb': storage, 'cpu': cpu, 'gpu': gpu, 'os': os,

@@ -5,10 +5,11 @@ import httpx
 
 from advisor.catalog import http_fetcher
 from advisor.config import load_settings
+from conftest import CHECKED
 
 OLD = 'https://siswaspec.netlify.app'
 NEW = 'https://siswaspecs.com'
-MODELS = {'models': [{'id': 'a', 'name': 'Acer Aspire 3', 'priceRm': 1500}]}
+MODELS = {'models': [{'id': 'a', 'name': 'Acer Aspire 3', 'priceRm': 1500, 'url': 'https://invl.me/a', 'priceCheckedAt': CHECKED}]}
 
 
 def test_fetch_follows_a_redirect_to_the_new_site():

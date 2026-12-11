@@ -33,7 +33,7 @@ def test_returns_ranked_cards_within_budget_with_checks():
     for c in cards:
         assert c['priceRm'] <= 4000 and c['overBudget'] is False
         assert c['checks']['category'] == 'CS' and c['checks']['withinBudget'] is True
-        assert c['url'].startswith('https://shopee.com.my/') and c['score'] is not None
+        assert c['url'].startswith('https://invl.me/') and c['score'] is not None
     assert 'commRate' not in json.dumps(body)
 
 

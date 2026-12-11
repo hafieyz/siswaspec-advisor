@@ -37,3 +37,14 @@ def test_checks_mark_the_over_budget_fallback():
     c = show('Engineering', 1500, ['win-16-512-rtx'])['win-16-512-rtx']['checks']
     assert c['withinBudget'] is False
     assert c['ramOk'] and c['gpuOk'] and c['storageOk'] and c['osOk']
+
+
+def test_a_from_price_card_says_so(monkeypatch):
+    # "Dari RM X" (site docs/specs/shopee-picks.md, Whole feed): a Shopee feed
+    # row's price is its cheapest variant's, and the card tells the site.
+    import conftest
+    m, s = conftest.L('feed-1', 'Acer Aspire Lite 15 i5 16GB 512GB', 2300, 16, 512, 'i5-1235U', None, 'windows')
+    monkeypatch.setattr(conftest, 'LISTINGS', conftest.LISTINGS + [({**m, 'priceFrom': True}, s)])
+    cards = show('CS', 2600, ['feed-1', 'win-16-512-igpu'])
+    assert cards['feed-1']['priceFrom'] is True
+    assert cards['win-16-512-igpu']['priceFrom'] is False

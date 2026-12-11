@@ -16,7 +16,7 @@ def build(*rows):
 
 
 def test_a_row_without_shop_is_shopee():
-    x = build({'id': 'm-1', 'name': 'ASUS Vivobook 14', 'priceRm': 2500, 'url': 'https://shopee.com.my/a', 'imageHash': 'abc'})['m-1']
+    x = build({'id': 'm-1', 'name': 'ASUS Vivobook 14', 'priceRm': 2500, 'url': 'https://invl.me/a', 'priceCheckedAt': conftest.CHECKED, 'imageHash': 'abc'})['m-1']
     assert x.shop == 'shopee'
     assert x.image_url is None
 

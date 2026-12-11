@@ -241,18 +241,20 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
         shop = 'lazada' if m.get('shop') == 'lazada' else 'shopee'
         if shop in stale:
             continue
+        # A used laptop is never ranked as if it were new: left out.
+        if m.get('used') is True:
+            continue
         pick_id = m.get('pickId') if shop == 'shopee' and isinstance(m.get('pickId'), str) and m['pickId'] else None
-        if pick_id:
-            # A pick row: shown only with an invl.me link and a price checked
-            # within the last 48 hours.
+        if shop == 'shopee':
+            # Every Shopee row (the whole Involve Asia feed, picks or not) is
+            # shown only with an invl.me link and a price checked within the
+            # last 48 hours (site docs/specs/shopee-picks.md, Whole feed).
             url = _on_host(m.get('url'), PICK_LINK_HOSTS)
             hours = _age_hours(m.get('priceCheckedAt'), now or datetime.now(timezone.utc))
             if not url or hours is None or hours > PICK_PRICE_MAX_AGE_HOURS:
                 continue
-        elif shop == 'lazada':
-            url = _on_host(m.get('url'), LAZADA_LINK_HOSTS)
         else:
-            url = m.get('url') if isinstance(m.get('url'), str) and m['url'].startswith('https://') else None
+            url = _on_host(m.get('url'), LAZADA_LINK_HOSTS)
         listings[lid] = Listing(
             id=lid, name=name, price_rm=price, url=url,
             image_hash=m.get('imageHash') if isinstance(m.get('imageHash'), str) else None,
@@ -261,7 +263,9 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
             ram_gb=_num(s.get('ramGb'), int), storage_gb=_num(s.get('storageGb'), int),
             cpu=s.get('cpu') if isinstance(s.get('cpu'), str) else None,
             gpu=s.get('gpu') if isinstance(s.get('gpu'), str) else None,
-            os=os_, multi_variant=s.get('multiVariant') is True and not pick_id,
+            os=os_,
+            # "Dari RM X" (priceFrom) is the cheapest variant's price.
+            multi_variant=m.get('priceFrom') is True or (s.get('multiVariant') is True and not pick_id),
             display_name=s['displayName'] if isinstance(s.get('displayName'), str) and 0 < len(s['displayName']) <= 60 else None,
             shop=shop,
             image_url=_on_host(m.get('imageUrl'), LAZADA_IMAGE_HOSTS) if shop == 'lazada' else None,
