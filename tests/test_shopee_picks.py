@@ -140,3 +140,56 @@ def test_a_missing_picks_file_does_not_sink_the_catalog():
 
     d = asyncio.run(http_fetcher(site, 'https://api', transport=httpx.MockTransport(handler))())
     assert list(d.listings) == ['m'] and d.picks == ()
+
+
+# ---------------------------------------------------- daily prices (step 3) ----
+from datetime import datetime, timedelta, timezone
+
+NOW = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
+SPEC = {'ramGb': 16, 'storageGb': 512, 'cpu': 'i5-13420H', 'gpu': None, 'os': 'windows', 'multiVariant': False, 'confidence': 'high'}
+
+
+def priced_row(pick_id='a', hours=2, url='https://invl.me/x', price=2500):
+    return {'id': 'm-1:' + pick_id, 'shop': 'shopee', 'pickId': pick_id, 'name': 'Laptop ' + pick_id + ' 16GB, 512GB',
+            'variant': '16GB, 512GB', 'priceRm': price, 'priceCheckedAt': (NOW - timedelta(hours=hours)).isoformat(), 'url': url}
+
+
+def priced_data(rows, missing=(), picks=PICKS):
+    models = {'generated_at': NOW.isoformat(), 'shopee_generated_at': NOW.isoformat(), 'models': rows,
+              'shopee_picks': {'checkedAt': NOW.isoformat(), 'priced': [r['pickId'] for r in rows], 'linkOnly': [], 'missing': list(missing)}}
+    specs = {'specs': {r['id']: SPEC for r in rows}}
+    return build_catalog(models, specs, PEERS, REQUIREMENTS, now=NOW, picks_doc=picks)
+
+
+def test_a_pick_price_checked_within_48_hours_is_a_listing_with_its_invl_me_link():
+    d = priced_data([priced_row('a', hours=47)])
+    x = d.listings['m-1:a']
+    assert x.pick_id == 'a' and x.url == 'https://invl.me/x' and x.price_rm == 2500 and not x.multi_variant
+
+
+def test_a_pick_price_older_than_48_hours_is_not_shown():
+    d = priced_data([priced_row('a', hours=49)])
+    assert 'm-1:a' not in d.listings
+
+
+def test_a_pick_row_without_a_check_time_or_off_invl_me_is_not_shown():
+    r = priced_row('a')
+    del r['priceCheckedAt']
+    assert 'm-1:a' not in priced_data([r]).listings
+    assert 'm-1:b' not in priced_data([priced_row('b', url='https://shopee.com.my/product/1/2')]).listings
+
+
+def test_a_priced_pick_joins_the_budget_ranking():
+    d = priced_data([priced_row('a')])
+    res = ranking.search(d, 'Business-Humanities', 3000, None)
+    assert 'm-1:a' in {s.listing.id for s in res.results}
+
+
+def test_the_course_step_leaves_out_priced_and_missing_picks():
+    async def fetch():
+        return priced_data([priced_row('a')], missing=['f'])
+    app = create_app(settings(), catalog=Catalog(fetch), model=FakeModel([tools(call('show_peers', category='Business-Humanities')), text('Ok.')]),
+                     limits=MemoryLimits(), refresh_in_background=False)
+    [p] = payloads(events(post(TestClient(app), run_input('Culinary Arts'))), 'show_peers')
+    # a is priced (it is in the ranking instead), f is missing from the feed.
+    assert [x['id'] for x in p['picks']] == ['g', 'h']
