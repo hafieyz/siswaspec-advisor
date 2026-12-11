@@ -1,11 +1,12 @@
 """The advisor's read-only view of SiswaSpecs data.
 
-Four sources, all owned elsewhere (spec Q20: one source of truth, no copies in
+Five sources, all owned elsewhere (spec Q20: one source of truth, no copies in
 this repo):
   - listings:     <site>/data/models.json        (Shopee refresh job + Lazada fetch)
   - specs:        <site>/data/model-specs.json   (spec-extraction workflow)
   - reviews:      <api>/api/submissions          (siswaspec-api)
   - requirements: <api>/api/course-requirements  (siswaspec-api)
+  - Shopee picks: <site>/data/shopee-picks.json  (hand-chosen, changed by PR)
 
 Everything is held in memory and refreshed hourly. A failed refresh keeps the
 last good copy, so a flaky source degrades freshness, not availability.
@@ -116,6 +117,48 @@ class Requirement:
     supported_os: tuple[str, ...]
 
 
+# Shopee picks (site docs/specs/shopee-picks.md): hand-chosen listings from the
+# site's data/shopee-picks.json, chosen on fit, never on commission. Phase 1
+# has no price, so they only ever appear with the course step, never in the
+# budget ranking. Their tracking link is kept only on this host (the site's
+# app.js PICK_LINK_HOST).
+PICK_LINK_HOSTS = ('invl.me',)
+
+
+@dataclass(frozen=True)
+class Pick:
+    id: str
+    name: str
+    variant: str
+    courses: tuple[str, ...]
+    why: str
+    why_ms: str
+    shop_name: str
+    url: str
+
+
+def _str(v, limit) -> str:
+    return v[:limit] if isinstance(v, str) else ''
+
+
+def build_picks(doc) -> tuple[Pick, ...]:
+    """Pure: the picks file in, the picks with a usable link out, in file order."""
+    rows = doc.get('picks') if isinstance(doc, dict) else None
+    out = []
+    for p in rows if isinstance(rows, list) else []:
+        if not isinstance(p, dict):
+            continue
+        url = _on_host(p.get('deeplink'), PICK_LINK_HOSTS)
+        pid, name = _str(p.get('id'), 80), _str(p.get('name'), 60)
+        courses = tuple(c for c in p.get('courses') or [] if isinstance(c, str)) if isinstance(p.get('courses'), list) else ()
+        if not (url and pid and name and courses):
+            continue
+        out.append(Pick(id=pid, name=name, variant=_str(p.get('variant'), 80), courses=courses,
+                        why=_str(p.get('why'), 160), why_ms=_str(p.get('whyMs'), 160),
+                        shop_name=_str(p.get('shopName'), 80), url=url))
+    return tuple(out)
+
+
 @dataclass
 class CatalogData:
     listings: dict[str, Listing] = field(default_factory=dict)
@@ -126,6 +169,7 @@ class CatalogData:
     # Price date per shop with listings ({'shopee': iso, 'lazada': iso}): the
     # two shops are fetched on different days.
     prices_as_of_by_shop: dict[str, str] = field(default_factory=dict)
+    picks: tuple[Pick, ...] = ()
 
 
 def _num(v, cast):
@@ -148,7 +192,7 @@ def _age_days(iso, now: datetime) -> Optional[int]:
 
 def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
                   requirements: list, max_age_days: Optional[int] = None,
-                  now: Optional[datetime] = None) -> CatalogData:
+                  now: Optional[datetime] = None, picks_doc=None) -> CatalogData:
     """Pure: raw JSON documents in, validated catalog out. Bad rows are skipped.
 
     With max_age_days, a shop whose fetch date is older than that is left out
@@ -235,6 +279,7 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
         image_base=str(doc.get('image_base') or ''),
         prices_as_of=prices_as_of,
         prices_as_of_by_shop=by_shop,
+        picks=build_picks(picks_doc),
     )
 
 
@@ -257,15 +302,16 @@ def http_fetcher(site_base: str, api_base: str, timeout: float = 20.0,
                 except Exception as err:  # one source failing must not sink the rest
                     log.warning('catalog source failed: %s (%s)', url, type(err).__name__)
                     return default
-            models, specs, subs, reqs = await asyncio.gather(
+            models, specs, subs, reqs, picks = await asyncio.gather(
                 get(f'{site_base}/data/models.json', None),
                 get(f'{site_base}/data/model-specs.json', {}),
                 get(f'{api_base}/api/submissions', []),
                 get(f'{api_base}/api/course-requirements', []),
+                get(f'{site_base}/data/shopee-picks.json', None),
             )
             if models is None:
                 raise RuntimeError('models.json unavailable')
-            return build_catalog(models, specs, subs, reqs, max_age_days=max_age_days)
+            return build_catalog(models, specs, subs, reqs, max_age_days=max_age_days, picks_doc=picks)
     return fetch
 
 
