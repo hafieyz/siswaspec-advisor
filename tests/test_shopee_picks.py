@@ -1,9 +1,8 @@
-"""Shopee picks in Tanya's course step (site docs/specs/shopee-picks.md).
+"""Shopee picks in Tanya (site docs/specs/shopee-picks.md).
 
-Unpriced picks appear only with the course step (show_peers), never among the
-budget-ranked cards. Chosen from data/shopee-picks.json by course group, in
-file order, never by commission. A pick shows only once its tracking link is
-https on invl.me."""
+A priced pick (checked within 48 hours, linked on invl.me) is an ordinary
+listing in the budget ranking. The course step shows no picks card and tells
+the model about no picks (owner, 2026-12-11)."""
 import asyncio
 import json
 
@@ -73,37 +72,17 @@ def test_no_picks_file_means_no_picks():
     assert data({'picks': 'nope'}).picks == ()
 
 
-def test_the_course_step_shows_up_to_three_picks_for_the_category_in_file_order():
-    model = FakeModel([tools(call('show_peers', category='Business-Humanities')), text('Ok.')])
-    [p] = payloads(events(post(client(model), run_input('Culinary Arts'))), 'show_peers')
-    assert [x['id'] for x in p['picks']] == ['a', 'f', 'g']
-    assert p['picks'][0] == {'id': 'a', 'name': 'Laptop a', 'variant': '16GB, 512GB', 'shopName': 'Kedai a',
-                             'why': 'Good for a', 'whyMs': 'Sesuai a', 'url': 'https://invl.me/x'}
-    # No price on an unpriced pick, ever.
-    assert all('priceRm' not in x for x in p['picks'])
+def test_the_course_step_shows_no_picks_and_tells_the_model_of_none():
+    # Unpriced picks for Business-Humanities exist (a, f, g, h); none are sent.
+    for cat, course in (('Business-Humanities', 'Culinary Arts'), ('CS', 'Komputer')):
+        model = FakeModel([tools(call('show_peers', category=cat)), text('Ok.')])
+        [p] = payloads(events(post(client(model), run_input(course))), 'show_peers')
+        assert 'picks' not in p
+        [res] = [json.loads(m['content']) for m in model.received[-1] if m['role'] == 'tool']
+        assert 'shopeePicks' not in res and 'picksNote' not in res
 
 
-def test_picks_show_even_when_nobody_has_shared_yet():
-    model = FakeModel([tools(call('show_peers', category='CS')), text('Belum ada.')])
-    [p] = payloads(events(post(client(model), run_input('Komputer'))), 'show_peers')
-    assert [x['id'] for x in p['picks']] == ['a', 'b']
-
-
-def test_a_category_with_no_picks_sends_no_picks_key():
-    model = FakeModel([tools(call('show_peers', category='Health-Medicine')), text('Belum ada.')])
-    [p] = payloads(events(post(client(model), run_input('Nursing'))), 'show_peers')
-    assert 'picks' not in p
-
-
-def test_the_model_is_told_the_picks_have_no_price():
-    model = FakeModel([tools(call('show_peers', category='Business-Humanities')), text('Ok.')])
-    events(post(client(model), run_input('Culinary Arts')))
-    [res] = [json.loads(m['content']) for m in model.received[-1] if m['role'] == 'tool']
-    assert [x['name'] for x in res['shopeePicks']] == ['Laptop a', 'Laptop f', 'Laptop g']
-    assert 'price' in res['picksNote'].lower() and 'budget' in res['picksNote'].lower()
-
-
-def test_picks_never_join_the_budget_ranking():
+def test_unpriced_picks_never_join_the_budget_ranking():
     d = data()
     res = ranking.search(d, 'Business-Humanities', 5000, None)
     ids = {s.listing.id for s in res.results}
@@ -183,13 +162,3 @@ def test_a_priced_pick_joins_the_budget_ranking():
     d = priced_data([priced_row('a')])
     res = ranking.search(d, 'Business-Humanities', 3000, None)
     assert 'm-1:a' in {s.listing.id for s in res.results}
-
-
-def test_the_course_step_leaves_out_priced_and_missing_picks():
-    async def fetch():
-        return priced_data([priced_row('a')], missing=['f'])
-    app = create_app(settings(), catalog=Catalog(fetch), model=FakeModel([tools(call('show_peers', category='Business-Humanities')), text('Ok.')]),
-                     limits=MemoryLimits(), refresh_in_background=False)
-    [p] = payloads(events(post(TestClient(app), run_input('Culinary Arts'))), 'show_peers')
-    # a is priced (it is in the ranking instead), f is missing from the feed.
-    assert [x['id'] for x in p['picks']] == ['g', 'h']
