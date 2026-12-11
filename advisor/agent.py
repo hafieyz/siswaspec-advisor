@@ -144,6 +144,8 @@ def _card(state: RunState, x: Listing, scored=None, reason: str = '', over_budge
     base = state.data.image_base if state.data.image_base.startswith(SHOPEE_IMAGE_HOST) else SHOPEE_IMAGE_HOST
     return {
         'id': x.id, 'name': x.name, 'displayName': x.display_name, 'priceRm': x.price_rm, 'url': x.url,
+        # The price is the cheapest variant's: the site shows "Dari RM X".
+        'priceFrom': x.multi_variant,
         'shop': x.shop,
         'imageUrl': x.image_url if x.shop == 'lazada' else (base + x.image_hash if x.image_hash else None),
         'ratingStar': x.rating_star, 'sold': x.sold, 'shopName': x.shop_name,

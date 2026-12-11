@@ -11,7 +11,7 @@ from advisor.agent import quick_match
 from advisor.catalog import build_catalog
 from advisor.prompts import system_prompt
 
-SP = {'id': 'm-1', 'name': 'ASUS Vivobook 14', 'priceRm': 2500, 'url': 'https://shopee.com.my/a', 'imageHash': 'abc'}
+SP = {'id': 'm-1', 'name': 'ASUS Vivobook 14', 'priceRm': 2500, 'url': 'https://invl.me/a', 'priceCheckedAt': conftest.CHECKED, 'imageHash': 'abc'}
 LZ = {'id': 'lz-1', 'shop': 'lazada', 'name': 'Lenovo IdeaPad Slim 3 i5 16GB 512GB Laptop', 'priceRm': 2400,
       'url': 'https://s.lazada.com.my/s.AAA', 'imageUrl': 'https://my-live-01.slatic.net/p/a.jpg'}
 SPECS = {'ramGb': 16, 'storageGb': 512, 'cpu': 'i5-1335U', 'gpu': None, 'os': 'windows', 'multiVariant': False}
