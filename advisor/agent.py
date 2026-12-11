@@ -254,9 +254,6 @@ def frontend_add_to_compare(state: RunState, args: dict) -> tuple[Optional[dict]
     return ({'listing': _card(state, x, a['scored'] if a else None)}, {'added': lid})
 
 
-PICKS_PER_COURSE = 3
-
-
 def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
     """The strip above the reply: how many students in the course group (or
     the category) have shared a laptop. Counted here; the model only picks the
@@ -270,15 +267,6 @@ def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], di
         return None, {'error': 'course_group must be a key from peers.courseGroups for this category; '
                                'omit it to show the category count'}
     state.peer_group = {'category': cat, 'key': key, 'label': payload.get('label')}
-    # Shopee picks for this course group: shown with the course step only,
-    # never ranked, never priced (site docs/specs/shopee-picks.md).
-    # Priced picks are in the ranking instead; missing ones may have dead links.
-    priced = {x.pick_id for x in state.data.listings.values() if x.pick_id}
-    picks = [p for p in state.data.picks
-             if cat in p.courses and p.id not in priced and p.id not in state.data.missing_picks][:PICKS_PER_COURSE]
-    if picks:
-        payload = {**payload, 'picks': [{'id': p.id, 'name': p.name, 'variant': p.variant, 'shopName': p.shop_name,
-                                         'why': p.why, 'whyMs': p.why_ms, 'url': p.url} for p in picks]}
     if payload['scope'] == 'none':
         note = ('Nobody in this category has shared a laptop yet. Say so in one short line; '
                 'the website shows a button to share theirs.')
@@ -288,11 +276,6 @@ def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], di
     # rests on a bare count (a group the model matched that code didn't flag).
     result = {'shown': payload['scope'], 'students': payload.get('students', 0), 'note': note,
               'peers': peers.summary(peers.group_reviews(state.data, cat, key))}
-    if picks:
-        result['shopeePicks'] = [{'name': p.name, 'variant': p.variant, 'why': p.why} for p in picks]
-        result['picksNote'] = ('The website also shows these Shopee picks for this course, with no price. '
-                               'Never quote a price for them or call them within budget; they are not in '
-                               'search_laptops. You may mention one by name in a short line.')
     return payload, result
 
 
