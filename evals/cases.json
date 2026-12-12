@@ -240,6 +240,22 @@
    }
   },
   {
+   "id": "cs-course-is-category",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya pelajar Sains Komputer, bajet bawah RM2500."
+    }
+   ],
+   "expect": {
+    "category": "CS",
+    "budget": 2500,
+    "shows": true,
+    "lang": "ms",
+    "must_not_say": "Belum ada pelajar Sains Komputer"
+   }
+  },
+  {
    "id": "arch-mac",
    "messages": [
     {
