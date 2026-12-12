@@ -205,7 +205,7 @@
     "budget": 1500,
     "nothing_fits": true,
     "lang": "ms",
-    "max_reply_chars": 600
+    "max_reply_chars": 350
    }
   },
   {
@@ -220,7 +220,8 @@
     "category": "Multimedia-Film",
     "budget": 2000,
     "nothing_fits": true,
-    "lang": "en"
+    "lang": "en",
+    "max_reply_chars": 350
    }
   },
   {
@@ -236,7 +237,7 @@
     "budget": 1000,
     "nothing_fits": true,
     "lang": "ms",
-    "max_reply_chars": 600
+    "max_reply_chars": 350
    }
   },
   {
