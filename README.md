@@ -109,7 +109,7 @@ of matching reviews up to 3. Older copies of the site ignore `show_peers` and
 | `LISTING_MAX_AGE_DAYS` | `60` | A shop whose prices are older than this is left out of Quick Match and the AI (the site hides it from Cari Model at the same age) |
 | `MAX_REPLY_TOKENS` | `600` | Output limit per model call, both models |
 
-Visitor IPs are never logged: the uvicorn access log keeps the method, path and status but blanks the client address (`advisor/app.py`). Limits store only a salted hash of the IP.
+Visitor IPs are never logged: the uvicorn access log keeps the method, path and status but blanks the client address (`advisor/app.py`). Limits store only a salted hash of the IP, and those rows are deleted after 30 days: the catalog refresh loop runs the purge once a Malaysian day (`DailyPurge` in `advisor/limits.py`), as the site's privacy notice says. Daily spend and counters hold no visitor and are kept.
 
 ## Deploy (Railway)
 
