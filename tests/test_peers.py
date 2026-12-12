@@ -3,6 +3,8 @@ the chat says how many students in the same course, or else the category,
 have shared a laptop. The numbers come from data, never from model text."""
 import json
 
+import pytest
+
 from advisor import agent, peers, ranking
 from advisor.prompts import tool_definitions
 from conftest import PEERS, FakeModel, call, catalog_data, events, make_client, of, run_input, text, tools
@@ -101,6 +103,43 @@ def test_show_peers_without_a_course_group_uses_the_category():
     [p] = payloads(events(post(client, run_input('Culinary Arts'))), 'show_peers')
     assert p == {'scope': 'category', 'category': 'Business-Humanities', 'label': 'Business-Humanities',
                  'students': 4, 'searchTerms': []}
+
+
+def test_show_peers_carries_the_students_course_when_no_group_matched():
+    model = FakeModel([tools(call('show_peers', category='Business-Humanities',
+                                  student_course='  Diploma\nCulinary   Arts\x00 di Politeknik Ungku Omar, Ipoh  ')),
+                       text('Ok.')])
+    client, _ = make_client(model, submissions=PEERS)
+    [p] = payloads(events(post(client, run_input('Culinary Arts'))), 'show_peers')
+    assert p['scope'] == 'category' and p['students'] == 4
+    # Whitespace and control characters collapse; cut to 40 characters.
+    assert p['studentCourse'] == 'Diploma Culinary Arts di Politeknik Ungk'
+    assert len(p['studentCourse']) <= 40
+
+
+def test_show_peers_drops_the_students_course_when_a_group_matched():
+    model = FakeModel([tools(call('show_peers', category='Business-Humanities',
+                                  course_group='culinary arts management', student_course='Culinary Arts')),
+                       text('Ok.')])
+    client, _ = make_client(model, submissions=PEERS)
+    [p] = payloads(events(post(client, run_input('Culinary Arts'))), 'show_peers')
+    assert p['scope'] == 'course' and 'studentCourse' not in p
+
+
+def test_show_peers_drops_the_students_course_when_nobody_has_shared():
+    model = FakeModel([tools(call('show_peers', category='Health-Medicine', student_course='Nursing')),
+                       text('Ok.')])
+    client, _ = make_client(model, submissions=PEERS)
+    [p] = payloads(events(post(client, run_input('Nursing'))), 'show_peers')
+    assert p == {'scope': 'none', 'category': 'Health-Medicine'}
+
+
+@pytest.mark.parametrize('bad', [None, 42, '', '   ', ['Nursing']])
+def test_show_peers_ignores_a_blank_or_odd_students_course(bad):
+    model = FakeModel([tools(call('show_peers', category='Business-Humanities', student_course=bad)), text('Ok.')])
+    client, _ = make_client(model, submissions=PEERS)
+    [p] = payloads(events(post(client, run_input('Culinary Arts'))), 'show_peers')
+    assert 'studentCourse' not in p
 
 
 def test_show_peers_with_nobody_in_the_category_invites_instead():
