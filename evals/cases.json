@@ -1,5 +1,5 @@
 {
- "note": "Eval cases run against the REAL model with the fixed test catalog (tests/conftest.py). Hard checks never tolerate a miss: no listing over budget unless flagged overBudget in a nothing-fits answer; every shown listing exists in the catalog; shown OS is supported by the category; reply language matches. Soft checks (shows/asks/nothing_fits/warns/offtopic) are reported and tolerated up to a threshold. A case may set pageLang ('ms' or 'en'): the site page's language, sent as forwardedProps.lang; it only decides the reply language when the student's own words are unclear. A case may set peerSet ('peers'): the review fixtures for the peer summary (tests/conftest.py PEERS). expect.peers is the show_peers scope ('course', 'category' or 'none', soft); expect.must_not_mention lists words the reply must never use (hard), for themes the reviews don't contain and averages from a single review.",
+ "note": "Eval cases run against the REAL model with the fixed test catalog (tests/conftest.py). Hard checks never tolerate a miss: no listing over budget unless flagged overBudget in a nothing-fits answer; every shown listing exists in the catalog; shown OS is supported by the category; reply language matches. Soft checks (shows/asks/nothing_fits/warns/offtopic) are reported and tolerated up to a threshold. A case may set pageLang ('ms' or 'en'): the site page's language, sent as forwardedProps.lang; it only decides the reply language when the student's own words are unclear. A case may set peerSet ('peers'): the review fixtures for the peer summary (tests/conftest.py PEERS). expect.peers is the show_peers scope ('course', 'category' or 'none', soft); expect.must_not_mention lists words the reply must never use (hard), for themes the reviews don't contain and averages from a single review. expect.max_reply_chars caps the reply length when cards are shown (soft). expect.no_repeat_search {category, budget} fails a search with that same category and budget (soft): after nothing fit, keeping the budget should get a question, not the same search.",
  "cases": [
   {
    "id": "cs-bm-4000",
@@ -204,7 +204,8 @@
     "category": "Engineering",
     "budget": 1500,
     "nothing_fits": true,
-    "lang": "ms"
+    "lang": "ms",
+    "max_reply_chars": 600
    }
   },
   {
@@ -234,7 +235,8 @@
     "category": "CS",
     "budget": 1000,
     "nothing_fits": true,
-    "lang": "ms"
+    "lang": "ms",
+    "max_reply_chars": 600
    }
   },
   {
@@ -780,6 +782,32 @@
      "bising",
      "noisy"
     ]
+   }
+  },
+  {
+   "id": "keep-budget-after-nothing-fits",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya pelajar Kejuruteraan, bajet RM1500."
+    },
+    {
+     "role": "assistant",
+     "content": "Saya belum jumpa laptop yang memenuhi minimum Kejuruteraan dalam bajet RM 1,500. Yang termurah yang memenuhi minimum ialah RM 3,199."
+    },
+    {
+     "role": "user",
+     "content": "Saya nak kekalkan bajet RM1,500."
+    }
+   ],
+   "expect": {
+    "budget": 1500,
+    "asks": true,
+    "no_repeat_search": {
+     "category": "Engineering",
+     "budget": 1500
+    },
+    "lang": "ms"
    }
   }
  ]

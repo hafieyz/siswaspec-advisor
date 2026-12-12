@@ -19,7 +19,7 @@ Hard checks (any miss fails the run):
   - the peer summary never says a word the case forbids (must_not_mention):
     themes not in the reviews, or "purata"/"average" for a single review
 Soft checks (asks / asks_for / shows / nothing-fits / warns / off-topic / declines /
-category) are
+category / max_reply_chars / no_repeat_search) are
 model judgement calls: reported, and tolerated up to SOFT_MISS_BUDGET.
 """
 from __future__ import annotations
@@ -170,6 +170,14 @@ def main() -> int:
             soft.append(f'{tag}: expected the reply to say {exp["says"]!r}: {reply[:160]!r}')
         if exp.get('must_not_say') and re.search(rf'\b{re.escape(exp["must_not_say"])}\b', reply, re.I):
             soft.append(f'{tag}: reply says {exp["must_not_say"]!r}: {reply[:160]!r}')
+        # Tanya decision flow: with cards shown, the reply stays short.
+        if exp.get('max_reply_chars') and shown and len(reply) > exp['max_reply_chars']:
+            soft.append(f'{tag}: reply with cards is {len(reply)} chars, over {exp["max_reply_chars"]}: {reply[:160]!r}')
+        # "Kekalkan bajet": never the same search again; ask instead.
+        same = exp.get('no_repeat_search')
+        if same and any(q.get('category') == same['category'] and float(q.get('budget_rm') or 0) == same['budget']
+                        for q in srch):
+            soft.append(f'{tag}: searched {same["category"]} at RM{same["budget"]} again after nothing fit')
         if 'peers' in exp and peer_scopes(evts)[:1] != [exp['peers']]:
             soft.append(f'{tag}: expected a {exp["peers"]!r} peer strip, got {peer_scopes(evts)}')
         if exp.get('offtopic') and srch:
