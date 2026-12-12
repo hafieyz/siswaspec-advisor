@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from .agent import MAX_BUDGET, MIN_BUDGET, RunRejected, RunState, quick_match, run_agent, sanitize_history
 from .catalog import Catalog, http_fetcher
 from .config import Settings, load_settings
-from .limits import EventRateLimiter, Limits, MemoryLimits, PostgresLimits, hash_ip
+from .limits import DailyPurge, EventRateLimiter, Limits, MemoryLimits, PostgresLimits, hash_ip
 from .llm import ChatModel, build_model
 from .prompts import PREFERENCES
 
@@ -165,9 +165,12 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
     async def lifespan(app: FastAPI):
         task = None
         if refresh_in_background:
+            purge = DailyPurge(limits)
+
             async def loop():
                 while True:
                     await catalog.ensure_fresh()
+                    await purge.run_if_due()
                     await asyncio.sleep(60)
             task = asyncio.create_task(loop())
         yield

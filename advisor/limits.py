@@ -12,13 +12,25 @@ anywhere, ever.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import logging
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 MYT = timezone(timedelta(hours=8))
+log = logging.getLogger('advisor.limits')
+
+# Visitor codes (salted IP hashes for the daily limit) are deleted after this
+# many days, as the site's privacy notice says (siswaspec privasi.html).
+VISITOR_CODE_KEEP_DAYS = 30
+
+
+def cutoff_day(today: str, keep_days: int) -> str:
+    """Rows dated before this day are older than `keep_days` and go."""
+    return (datetime.fromisoformat(today).date() - timedelta(days=keep_days)).isoformat()
 
 
 def today_myt() -> str:
@@ -34,6 +46,7 @@ class Limits(Protocol):
     def take_message(self, ip_hash: str, per_day: int) -> bool: ...
     def add_spend(self, usd: float) -> None: ...
     def count(self, name: str, key: str = '') -> None: ...
+    def purge_visitor_codes(self, keep_days: int, today: str | None = None) -> int: ...
 
 
 class MemoryLimits:
@@ -58,6 +71,13 @@ class MemoryLimits:
 
     def count(self, name: str, key: str = '') -> None:
         self.counters[(self._day(), name, key[:80])] += 1
+
+    def purge_visitor_codes(self, keep_days: int, today: str | None = None) -> int:
+        cut = cutoff_day(today or self._day(), keep_days)
+        old = [k for k in self.messages if k[0] < cut]
+        for k in old:
+            del self.messages[k]
+        return len(old)
 
 
 class EventRateLimiter:
@@ -125,3 +145,33 @@ class PostgresLimits:
             insert into advisor_counters (day, name, key, count) values (%s, %s, %s, 1)
             on conflict (day, name, key) do update set count = advisor_counters.count + 1
         """, (today_myt(), name, key[:80]))
+
+    def purge_visitor_codes(self, keep_days: int, today: str | None = None) -> int:
+        # Only the per-visitor table: spend and counters hold no visitor.
+        row = self._exec("""
+            with gone as (delete from advisor_ip_usage where day < %s returning 1)
+            select count(*) from gone
+        """, (cutoff_day(today or today_myt(), keep_days),))
+        return int(row[0]) if row else 0
+
+
+class DailyPurge:
+    """Runs the visitor code purge at most once per Malaysian day, from the
+    catalog refresh loop. A failure is logged and tried again on the next tick;
+    it never stops the loop."""
+
+    def __init__(self, limits: Limits, keep_days: int = VISITOR_CODE_KEEP_DAYS, day_fn=today_myt):
+        self.limits, self.keep_days, self._day = limits, keep_days, day_fn
+        self._done: str | None = None
+
+    async def run_if_due(self) -> None:
+        day = self._day()
+        if self._done == day:
+            return
+        try:
+            removed = await asyncio.to_thread(self.limits.purge_visitor_codes, self.keep_days, day)
+        except Exception:
+            log.exception('visitor code purge failed; will retry')
+            return
+        self._done = day
+        log.info('visitor code purge: %s rows older than %s days removed', removed, self.keep_days)
