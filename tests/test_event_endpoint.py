@@ -186,3 +186,45 @@ def test_whatsapp_share_and_listing_compare_taps_are_counted():
     assert event_counts(limits) == {'listing_whatsapp_share@phone': 1,
                                     'answer_card_whatsapp_share@phone': 1,
                                     'listing_compare_add@desktop': 1}
+
+
+def shop_clicks(limits):
+    return {key: n for (_, name, key), n in limits.counters.items() if name == 'shop_click'}
+
+
+def test_click_with_laptop_counts_twice():
+    client, limits = make_client(FakeModel([]))
+    beacon(client, {'name': 'listing_lazada_click', 'laptop': 'lz-15002900664'})
+    assert event_counts(limits) == {'listing_lazada_click': 1}
+    assert shop_clicks(limits) == {'browse:lazada:lz-15002900664': 1}
+
+
+def test_place_mapping():
+    client, limits = make_client(FakeModel([]))
+    beacon(client, {'name': 'card_shopee_click', 'laptop': 'a1'})
+    beacon(client, {'name': 'quickmatch_lazada_click', 'laptop': 'b2'})
+    beacon(client, {'name': 'pick_shopee_click', 'laptop': 'c3'})
+    assert shop_clicks(limits) == {'tanya:shopee:a1': 1, 'quickmatch:lazada:b2': 1, 'picks:shopee:c3': 1}
+
+
+def test_bad_laptop_ignored():
+    for bad in ('../x', 'a' * 61, 7, None, ''):
+        client, limits = make_client(FakeModel([]))
+        assert beacon(client, {'name': 'listing_shopee_click', 'laptop': bad}).status_code == 204
+        assert event_counts(limits) == {'listing_shopee_click': 1}
+        assert shop_clicks(limits) == {}
+
+
+def test_laptop_ignored_on_non_click_events():
+    client, limits = make_client(FakeModel([]))
+    beacon(client, {'name': 'hero_prompt', 'laptop': 'a1'})
+    assert event_counts(limits) == {'hero_prompt': 1}
+    assert shop_clicks(limits) == {}
+
+
+def test_rate_limited_beacon_writes_neither():
+    client, limits = make_client(FakeModel([]), events_per_ip_per_window=1)
+    beacon(client, {'name': 'card_shopee_click', 'laptop': 'a1'})
+    beacon(client, {'name': 'card_shopee_click', 'laptop': 'a1'})
+    assert event_counts(limits) == {'card_shopee_click': 1}
+    assert shop_clicks(limits) == {'tanya:shopee:a1': 1}
