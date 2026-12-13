@@ -186,3 +186,19 @@ def test_whatsapp_share_and_listing_compare_taps_are_counted():
     assert event_counts(limits) == {'listing_whatsapp_share@phone': 1,
                                     'answer_card_whatsapp_share@phone': 1,
                                     'listing_compare_add@desktop': 1}
+
+
+def test_rejection_diagnostics_are_bounded_and_do_not_log_headers(caplog):
+    from advisor.app import rejected_origin_group
+    assert rejected_origin_group('https://www.siswaspecs.com') == 'production'
+    assert rejected_origin_group('http://localhost:8765') == 'local'
+    assert rejected_origin_group('null') == 'missing'
+    assert rejected_origin_group('https://other.example') == 'other'
+    origin = 'https://deploy-preview-987--siswaspec.netlify.app'
+    client, limits = make_client(FakeModel([]))
+    with caplog.at_level('INFO', logger='advisor'):
+        for _ in range(3):
+            assert beacon(client, {'name': 'hero_prompt'}, origin=origin).status_code == 403
+    logs = [r.getMessage() for r in caplog.records if r.name == 'advisor']
+    assert logs == ["Rejected event origins since startup: {'preview': 1}"]
+    assert event_counts(limits) == {}
