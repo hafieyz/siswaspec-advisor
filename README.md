@@ -151,8 +151,25 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `listing_whatsapp_share` | The WhatsApp button on a Teroka Listing card was tapped (opens WhatsApp with the laptop and its link) |
 | `answer_card_whatsapp_share` | The WhatsApp button on an Answer card was tapped |
 | `listing_compare_add` | A Teroka Listing card's Bandingkan button added the laptop to Bandingkan |
+| `pick_shopee_click` | A Picks card was clicked through to Shopee |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
+
+### Per-laptop shop taps (`name = 'shop_click'`)
+
+A shop tap (`card_`, `listing_`, `pick_` or `quickmatch_` plus `shopee_click` or
+`lazada_click`) may carry `"laptop": "<id>"`. Inside the same rate limit as the
+event count, it also adds 1 to a `shop_click` counter with the key
+`<place>:<shop>:<laptop>`; places are `card` as `tanya`, `listing` as `browse`,
+`pick` as `picks` and `quickmatch` as `quickmatch`. The laptop id must match
+`[A-Za-z0-9_:-]{1,60}`; anything else is ignored (the event itself is still
+counted), and `laptop` on other events is ignored. A tap count is day + name +
+key + count, so it names a laptop and never a student.
+
+Before deploying this, run `migrations/2026-12-13_admin_overview.sql` as the
+database owner (it allows the `shop_click` counter name and adds the balance
+table). The DeepSeek balance check runs in the catalog refresh loop; see
+`advisor/balance.py`.
 
 ### Page language
 
@@ -235,6 +252,11 @@ results from laptops on sale, for categories with too few graduate reviews.
 pip install -r requirements-dev.txt
 python -m pytest -q          # deterministic: fake model at the ChatModel boundary
 ```
+
+The SQL in `advisor/limits.py` and the migrations is checked against a
+throwaway local Postgres (a temp folder, deleted afterwards, never a real
+database) with `dev/test-pg.sh`. It runs `tests/test_postgres_limits.py`,
+which is skipped in a plain `pytest` run unless `ADVISOR_TEST_DSN` is set.
 
 ```bash
 PRIMARY_API_KEY=... python -m evals.run_evals    # 50 real-model cases
