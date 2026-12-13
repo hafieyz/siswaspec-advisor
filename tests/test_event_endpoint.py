@@ -228,3 +228,9 @@ def test_rate_limited_beacon_writes_neither():
     beacon(client, {'name': 'card_shopee_click', 'laptop': 'a1'})
     assert event_counts(limits) == {'card_shopee_click': 1}
     assert shop_clicks(limits) == {'tanya:shopee:a1': 1}
+
+
+def test_shopee_laptop_id_with_colon_is_counted():
+    client, limits = make_client(FakeModel([]))
+    beacon(client, {'name': 'listing_shopee_click', 'laptop': 'm-489275431:53409222150'})
+    assert shop_clicks(limits) == {'browse:shopee:m-489275431:53409222150': 1}

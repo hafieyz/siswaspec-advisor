@@ -80,7 +80,7 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     'pick_shopee_click'})
 # A shop tap may carry the laptop id; it is counted per laptop as 'shop_click'
 # with key <place>:<shop>:<laptop>. Nothing here identifies a student.
-LAPTOP_RE = re.compile(r'[A-Za-z0-9_-]{1,60}')
+LAPTOP_RE = re.compile(r'[A-Za-z0-9_:-]{1,60}')
 SHOP_CLICK = re.compile(r'(card|listing|pick|quickmatch)_(shopee|lazada)_click')
 CLICK_PLACES = {'card': 'tanya', 'listing': 'browse', 'pick': 'picks', 'quickmatch': 'quickmatch'}
 # Page views get their own per-IP limit, so many students behind one campus IP

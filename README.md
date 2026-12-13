@@ -162,7 +162,7 @@ A shop tap (`card_`, `listing_`, `pick_` or `quickmatch_` plus `shopee_click` or
 event count, it also adds 1 to a `shop_click` counter with the key
 `<place>:<shop>:<laptop>`; places are `card` as `tanya`, `listing` as `browse`,
 `pick` as `picks` and `quickmatch` as `quickmatch`. The laptop id must match
-`[A-Za-z0-9_-]{1,60}`; anything else is ignored (the event itself is still
+`[A-Za-z0-9_:-]{1,60}`; anything else is ignored (the event itself is still
 counted), and `laptop` on other events is ignored. A tap count is day + name +
 key + count, so it names a laptop and never a student.
 
