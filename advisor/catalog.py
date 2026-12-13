@@ -20,8 +20,8 @@ import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Optional
 
 from urllib.parse import urlsplit
@@ -83,6 +83,8 @@ class Listing:
     image_url: Optional[str] = None
     # The Shopee pick this row prices (site data/shopee-picks.json), else None.
     pick_id: Optional[str] = None
+    price_checked_at: Optional[str] = None
+    expires_at: Optional[datetime] = None
 
     @property
     def usable(self) -> bool:
@@ -250,12 +252,25 @@ def build_catalog(models_doc: dict, specs_doc: dict, submissions: list,
             # shown only with an invl.me link and a price checked within the
             # last 48 hours (site docs/specs/shopee-picks.md, Whole feed).
             url = _on_host(m.get('url'), PICK_LINK_HOSTS)
-            hours = _age_hours(m.get('priceCheckedAt'), now or datetime.now(timezone.utc))
+            checked_now = now or datetime.now(timezone.utc)
+            hours = _age_hours(m.get('priceCheckedAt'), checked_now)
             if not url or hours is None or hours > PICK_PRICE_MAX_AGE_HOURS:
                 continue
         else:
             url = _on_host(m.get('url'), LAZADA_LINK_HOSTS)
+        # Don't let a previously accepted price outlive its source during an outage.
+        checked = m.get('priceCheckedAt') if shop == 'shopee' else shop_dates[shop]
+        expiry = None
+        if shop == 'shopee':
+            expiry = checked_now + timedelta(hours=PICK_PRICE_MAX_AGE_HOURS - hours)
+        elif max_age_days is not None and checked:
+            today = now or datetime.now(timezone.utc)
+            age = _age_days(checked, today)
+            if age is not None:
+                midnight = today.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+                expiry = midnight + timedelta(days=max_age_days + 1 - age)
         listings[lid] = Listing(
+            price_checked_at=checked, expires_at=expiry,
             id=lid, name=name, price_rm=price, url=url,
             image_hash=m.get('imageHash') if isinstance(m.get('imageHash'), str) else None,
             rating_star=_num(m.get('ratingStar'), float), sold=_num(m.get('sold'), int),
@@ -359,26 +374,55 @@ class Catalog:
         self._data: Optional[CatalogData] = None
         self._loaded_at = 0.0
         self._lock = asyncio.Lock()
+        self._next_expiry: Optional[datetime] = None
+        self.last_success: Optional[str] = None
+        self.degraded = False
+
+    def _install(self, data: CatalogData) -> None:
+        self._data = data
+        self._next_expiry = min((x.expires_at for x in data.listings.values() if x.expires_at), default=None)
+
+    def _expire(self, now: datetime) -> None:
+        data = self._data
+        if not data or not self._next_expiry or now < self._next_expiry:
+            return
+        live = {k: x for k, x in data.listings.items() if not x.expires_at or x.expires_at > now}
+        shops = {x.shop for x in live.values() if x.usable}
+        dates = {k: v for k, v in data.prices_as_of_by_shop.items() if k in shops}
+        self._install(replace(data, listings=live, prices_as_of_by_shop=dates,
+                              prices_as_of=next(iter(dates.values())) if len(dates) == 1 else data.prices_as_of))
+        self.degraded = True
+
+    def cache_seconds(self) -> int:
+        if self._next_expiry is None:
+            return 300
+        return max(0, min(300, int((self._next_expiry - datetime.now(timezone.utc)).total_seconds())))
 
     @property
     def data(self) -> Optional[CatalogData]:
+        self._expire(datetime.now(timezone.utc))
         return self._data
 
     @property
     def ready(self) -> bool:
-        return self._data is not None and bool(self._data.listings) and bool(self._data.requirements)
+        data = self.data
+        return bool(data and data.requirements and any(x.usable for x in data.listings.values()))
 
     async def refresh(self) -> None:
         async with self._lock:
             try:
                 data = await self._fetch()
+                if not data.requirements or not any(x.usable for x in data.listings.values()):
+                    raise ValueError('no course requirements or usable laptops')
+                if self._data and self._data.requirements.keys() - data.requirements.keys():
+                    raise ValueError('incomplete course requirements')
             except Exception as err:
+                self.degraded = True
                 log.warning('catalog refresh failed, keeping last good copy: %s', err)
                 return
-            if not data.listings:
-                log.warning('catalog refresh returned no listings, keeping last good copy')
-                return
-            self._data = data
+            self._install(data)
+            self.degraded = False
+            self.last_success = datetime.now(timezone.utc).isoformat()
             self._loaded_at = time.monotonic()
             log.info('catalog loaded: %d listings (%d usable), %d reviews, %d categories',
                      len(data.listings), sum(1 for x in data.listings.values() if x.usable),

@@ -145,7 +145,7 @@ def _card(state: RunState, x: Listing, scored=None, reason: str = '', over_budge
     return {
         'id': x.id, 'name': x.name, 'displayName': x.display_name, 'priceRm': x.price_rm, 'url': x.url,
         # The price is the cheapest variant's: the site shows "Dari RM X".
-        'priceFrom': x.multi_variant,
+        'priceFrom': x.multi_variant, 'priceCheckedAt': x.price_checked_at,
         'shop': x.shop,
         'imageUrl': x.image_url if x.shop == 'lazada' else (base + x.image_hash if x.image_hash else None),
         'ratingStar': x.rating_star, 'sold': x.sold, 'shopName': x.shop_name,

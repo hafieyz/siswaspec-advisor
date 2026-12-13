@@ -253,12 +253,14 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
             return JSONResponse({'error': 'limited'}, status_code=429)
         body = quick_match(data, category, budget_rm, priority or None)
         # Prices change at most hourly; a short cache saves repeat work.
-        return JSONResponse(body, headers={'Cache-Control': 'public, max-age=300'})
+        return JSONResponse(body, headers={'Cache-Control': f'public, max-age={catalog.cache_seconds()}'})
 
     @app.get('/health')
     async def health():
         capped = await bg(limits.capped, settings.daily_cap_usd)
-        return {'ok': catalog.ready and not capped, 'catalogReady': catalog.ready, 'capped': bool(capped)}
+        ready = catalog.ready
+        return {'ok': ready and capped is False, 'catalogReady': ready, 'capped': bool(capped),
+                'catalogDegraded': catalog.degraded or not ready, 'lastCatalogSuccess': catalog.last_success}
 
     @app.post('/agent')
     async def agent(input_data: RunAgentInput, request: Request):
@@ -298,7 +300,7 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
 
         async def stream():
             try:
-                async for event in run_agent(input_data, catalog.data, model, history,
+                async for event in run_agent(input_data, state.data, model, history,
                                              settings.max_tool_rounds, state):
                     yield encoder.encode(event)
             finally:
