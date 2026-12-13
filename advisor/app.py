@@ -19,8 +19,10 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 from typing import Optional
 
+import httpx
 from ag_ui.core import RunAgentInput, RunErrorEvent, RunStartedEvent
 from ag_ui.encoder import EventEncoder
 from fastapi import FastAPI, Request
@@ -28,6 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .agent import MAX_BUDGET, MIN_BUDGET, RunRejected, RunState, quick_match, run_agent, sanitize_history
+from .balance import BalanceCheck
 from .catalog import Catalog, http_fetcher
 from .config import Settings, load_settings
 from .limits import DailyPurge, EventRateLimiter, Limits, MemoryLimits, PostgresLimits, hash_ip
@@ -72,7 +75,14 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     # Teroka Listing cards and Answer cards; the Bandingkan
                     # toggle on Teroka Listing cards.
                     'listing_whatsapp_share', 'answer_card_whatsapp_share',
-                    'listing_compare_add'})
+                    'listing_compare_add',
+                    # Picks (admin Overview): a Shopee tap from a Picks card.
+                    'pick_shopee_click'})
+# A shop tap may carry the laptop id; it is counted per laptop as 'shop_click'
+# with key <place>:<shop>:<laptop>. Nothing here identifies a student.
+LAPTOP_RE = re.compile(r'[A-Za-z0-9_:-]{1,60}')
+SHOP_CLICK = re.compile(r'(card|listing|pick|quickmatch)_(shopee|lazada)_click')
+CLICK_PLACES = {'card': 'tanya', 'listing': 'browse', 'pick': 'picks', 'quickmatch': 'quickmatch'}
 # Page views get their own per-IP limit, so many students behind one campus IP
 # can't use up the limit the questions and clicks are counted under.
 VIEW_EVENTS = frozenset({'hero_view'})
@@ -164,18 +174,25 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         task = None
+        check = None
         if refresh_in_background:
             purge = DailyPurge(limits)
+            # One shared HTTP client, closed on shutdown.
+            check = BalanceCheck(limits, settings.primary, settings.daily_cap_usd,
+                                 client_factory=httpx.AsyncClient)
 
             async def loop():
                 while True:
                     await catalog.ensure_fresh()
                     await purge.run_if_due()
+                    await check.run_if_due()
                     await asyncio.sleep(60)
             task = asyncio.create_task(loop())
         yield
         if task:
             task.cancel()
+        if check:
+            await check.aclose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     # Starlette runs the last-added middleware first. BodyCap goes in before
@@ -227,6 +244,11 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
         limiter = view_limiter if name in VIEW_EVENTS else event_limiter
         if limiter.allow(hash_ip(client_ip(request), settings.ip_hash_salt)):
             await bg(limits.count, 'event', key)
+            laptop = data.get('laptop')
+            click = SHOP_CLICK.fullmatch(name)
+            if click and isinstance(laptop, str) and LAPTOP_RE.fullmatch(laptop):
+                await bg(limits.count, 'shop_click',
+                         f'{CLICK_PLACES[click.group(1)]}:{click.group(2)}:{laptop}')
         return Response(status_code=204)
 
     match_limiter = EventRateLimiter(settings.matches_per_ip_per_window, settings.event_window_seconds)

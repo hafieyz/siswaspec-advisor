@@ -18,7 +18,10 @@ import logging
 import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from .balance import Reading
 
 MYT = timezone(timedelta(hours=8))
 log = logging.getLogger('advisor.limits')
@@ -26,6 +29,8 @@ log = logging.getLogger('advisor.limits')
 # Visitor codes (salted IP hashes for the daily limit) are deleted after this
 # many days, as the site's privacy notice says (siswaspec privasi.html).
 VISITOR_CODE_KEEP_DAYS = 30
+# Balance readings (admin Overview) hold no visitor; 30 days is plenty.
+BALANCE_KEEP_DAYS = 30
 
 
 def cutoff_day(today: str, keep_days: int) -> str:
@@ -47,11 +52,15 @@ class Limits(Protocol):
     def add_spend(self, usd: float) -> None: ...
     def count(self, name: str, key: str = '') -> None: ...
     def purge_visitor_codes(self, keep_days: int, today: str | None = None) -> int: ...
+    def add_balance(self, r: 'Reading', daily_cap_usd: float) -> None: ...
+    def purge_balance(self, keep_days: int, today: str | None = None) -> int: ...
 
 
 class MemoryLimits:
-    def __init__(self, day_fn=today_myt):
+    def __init__(self, day_fn=today_myt, now_fn=None):
         self._day = day_fn
+        self._now = now_fn or (lambda: datetime.now(timezone.utc))
+        self.balances: list[tuple[str, 'Reading', float]] = []
         self.messages: dict[tuple[str, str], int] = defaultdict(int)
         self.spend: dict[str, float] = defaultdict(float)
         self.counters: dict[tuple[str, str, str], int] = defaultdict(int)
@@ -78,6 +87,16 @@ class MemoryLimits:
         for k in old:
             del self.messages[k]
         return len(old)
+
+    def add_balance(self, r: 'Reading', daily_cap_usd: float) -> None:
+        self.balances.append((self._now().isoformat(), r, daily_cap_usd))
+
+    def purge_balance(self, keep_days: int, today: str | None = None) -> int:
+        cut = cutoff_day(today or self._day(), keep_days)
+        keep = [b for b in self.balances if b[0][:10] >= cut]
+        removed = len(self.balances) - len(keep)
+        self.balances[:] = keep
+        return removed
 
 
 class EventRateLimiter:
@@ -154,6 +173,19 @@ class PostgresLimits:
         """, (cutoff_day(today or today_myt(), keep_days),))
         return int(row[0]) if row else 0
 
+    def add_balance(self, r: 'Reading', daily_cap_usd: float) -> None:
+        self._exec("""
+            insert into advisor_balance (checked_at, ok, available, amount, currency, daily_cap_usd)
+            values (now(), %s, %s, %s, %s, %s)
+        """, (r.ok, r.available, r.amount, r.currency, daily_cap_usd))
+
+    def purge_balance(self, keep_days: int, today: str | None = None) -> int:
+        row = self._exec("""
+            with gone as (delete from advisor_balance where checked_at < (%s)::date returning 1)
+            select count(*) from gone
+        """, (cutoff_day(today or today_myt(), keep_days),))
+        return int(row[0]) if row else 0
+
 
 class DailyPurge:
     """Runs the visitor code purge at most once per Malaysian day, from the
@@ -170,6 +202,7 @@ class DailyPurge:
             return
         try:
             removed = await asyncio.to_thread(self.limits.purge_visitor_codes, self.keep_days, day)
+            await asyncio.to_thread(self.limits.purge_balance, BALANCE_KEEP_DAYS, day)
         except Exception:
             log.exception('visitor code purge failed; will retry')
             return

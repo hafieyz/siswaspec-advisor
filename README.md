@@ -26,6 +26,10 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 | `advisor/llm.py` | OpenAI-compatible streaming client with failover |
 | `advisor/limits.py` | Per-IP limit, daily spending cap, anonymous counters |
 | `advisor/prompts.py` | System prompt and tool definitions |
+| `advisor/peers.py` | Peer summary: cleans free-text course names so variants group, counts each group |
+| `advisor/language.py` | Which language the student writes in (`ms`, `en`, `unclear`), for the reply language and the evals |
+| `advisor/copy_rules.py` | House style checks for what students read (no dashes, "RM 3,999" prices), used by the evals |
+| `advisor/config.py` | Settings from environment variables, read once at startup |
 
 ### What protects students (enforced in code, not the prompt)
 
@@ -113,7 +117,7 @@ Visitor IPs are never logged: the uvicorn access log keeps the method, path and 
 
 ## Deploy (Railway)
 
-1. Run the migration once against the SiswaSpecs Postgres, as the owner:
+1. Run the migrations once against the SiswaSpecs Postgres, as the owner (the second, `2026-12-04_advisor_event_counts.sql`, is under Usage counts):
    ```bash
    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v advisor_password='<strong password>' -f migrations/2026-12-03_advisor_tables.sql
    ```
@@ -147,8 +151,25 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `listing_whatsapp_share` | The WhatsApp button on a Teroka Listing card was tapped (opens WhatsApp with the laptop and its link) |
 | `answer_card_whatsapp_share` | The WhatsApp button on an Answer card was tapped |
 | `listing_compare_add` | A Teroka Listing card's Bandingkan button added the laptop to Bandingkan |
+| `pick_shopee_click` | A Picks card was clicked through to Shopee |
 
 Chats started are already counted by `/agent` (`name = 'chat_started'`).
+
+### Per-laptop shop taps (`name = 'shop_click'`)
+
+A shop tap (`card_`, `listing_`, `pick_` or `quickmatch_` plus `shopee_click` or
+`lazada_click`) may carry `"laptop": "<id>"`. Inside the same rate limit as the
+event count, it also adds 1 to a `shop_click` counter with the key
+`<place>:<shop>:<laptop>`; places are `card` as `tanya`, `listing` as `browse`,
+`pick` as `picks` and `quickmatch` as `quickmatch`. The laptop id must match
+`[A-Za-z0-9_:-]{1,60}`; anything else is ignored (the event itself is still
+counted), and `laptop` on other events is ignored. A tap count is day + name +
+key + count, so it names a laptop and never a student.
+
+Before deploying this, run `migrations/2026-12-13_admin_overview.sql` as the
+database owner (it allows the `shop_click` counter name and adds the balance
+table). The DeepSeek balance check runs in the catalog refresh loop; see
+`advisor/balance.py`.
 
 ### Page language
 
@@ -232,14 +253,21 @@ pip install -r requirements-dev.txt
 python -m pytest -q          # deterministic: fake model at the ChatModel boundary
 ```
 
+The SQL in `advisor/limits.py` and the migrations is checked against a
+throwaway local Postgres (a temp folder, deleted afterwards, never a real
+database) with `dev/test-pg.sh`. It runs `tests/test_postgres_limits.py`,
+which is skipped in a plain `pytest` run unless `ADVISOR_TEST_DSN` is set.
+
 ```bash
-PRIMARY_API_KEY=... python -m evals.run_evals    # 34 real-model cases
+PRIMARY_API_KEY=... python -m evals.run_evals    # 50 real-model cases
 ```
 
 The evals also hold the house style for what students read (the reply and
 each card's reason): no dashes, and prices written like the site's cards,
 "RM 3,999" (`advisor/copy_rules.py`). A miss is a hard failure; nothing
-rewrites the model's text.
+rewrites the model's text. Softer checks (reported, not failing) cover
+things like asking a question when the course or budget is missing, and
+keeping the reply short when laptop cards are shown (`max_reply_chars`).
 
 CI runs the tests on every push and PR. On `main` and on demand it also runs
 the evals against the primary and backup models, using the repository secrets

@@ -268,12 +268,6 @@ def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], di
     if payload is None:
         return None, {'error': 'course_group must be a key from peers.courseGroups for this category; '
                                'omit it to show the category count'}
-    # The student's own words for their course, only when no group matched:
-    # the site says "Belum ada pelajar <course>, tapi N pelajar <category>
-    # lain dah kongsi" (tanya-decision-flow spec). Text only, cut short.
-    course = _student_course(args.get('student_course'))
-    if payload['scope'] == 'category' and course:
-        payload = {**payload, 'studentCourse': course}
     state.peer_group = {'category': cat, 'key': key, 'label': payload.get('label')}
     if payload['scope'] == 'none':
         note = ('Nobody in this category has shared a laptop yet. The website says so under the '
@@ -285,16 +279,6 @@ def frontend_show_peers(state: RunState, args: dict) -> tuple[Optional[dict], di
     result = {'shown': payload['scope'], 'students': payload.get('students', 0), 'note': note,
               'peers': peers.summary(peers.group_reviews(state.data, cat, key))}
     return payload, result
-
-
-STUDENT_COURSE_MAX = 40
-
-
-def _student_course(value) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    clean = ' '.join(''.join(ch if ch.isprintable() else ' ' for ch in value).split())
-    return clean[:STUDENT_COURSE_MAX].strip() or None
 
 
 ASK_NEEDS = ('course', 'budget', 'both')
