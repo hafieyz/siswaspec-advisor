@@ -20,6 +20,9 @@ log = logging.getLogger('advisor.balance')
 
 CHECK_EVERY_SECONDS = 1800
 CALL_TIMEOUT_SECONDS = 10
+# httpx's timeout is per phase, so a server dripping bytes could hold the call
+# open forever. This is the total cap, applied with asyncio.wait_for.
+TOTAL_TIMEOUT_SECONDS = CALL_TIMEOUT_SECONDS + 5
 BALANCE_HOST = 'api.deepseek.com'
 
 
@@ -51,9 +54,11 @@ async def fetch_balance(cfg: ModelConfig, client: httpx.AsyncClient) -> Reading 
     if urlparse(cfg.base_url).hostname != BALANCE_HOST or not cfg.api_key:
         return None
     try:
-        resp = await client.get(cfg.base_url.rstrip('/') + '/user/balance',
-                                headers={'Authorization': f'Bearer {cfg.api_key}'},
-                                timeout=CALL_TIMEOUT_SECONDS)
+        resp = await asyncio.wait_for(
+            client.get(cfg.base_url.rstrip('/') + '/user/balance',
+                       headers={'Authorization': f'Bearer {cfg.api_key}'},
+                       timeout=CALL_TIMEOUT_SECONDS),
+            TOTAL_TIMEOUT_SECONDS)
         if resp.status_code != 200:
             log.warning('balance check: HTTP %s', resp.status_code)
             return FAILED

@@ -236,6 +236,11 @@ pip install -r requirements-dev.txt
 python -m pytest -q          # deterministic: fake model at the ChatModel boundary
 ```
 
+The SQL in `advisor/limits.py` and the migrations is checked against a
+throwaway local Postgres (a temp folder, deleted afterwards, never a real
+database) with `dev/test-pg.sh`. It runs `tests/test_postgres_limits.py`,
+which is skipped in a plain `pytest` run unless `ADVISOR_TEST_DSN` is set.
+
 ```bash
 PRIMARY_API_KEY=... python -m evals.run_evals    # 50 real-model cases
 ```

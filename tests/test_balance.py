@@ -184,3 +184,17 @@ def test_lifespan_runs_balance_check(monkeypatch):
                 break
             time.sleep(0.05)
     assert len(limits.balances) == 1
+
+
+def test_hanging_call_is_cut_off(monkeypatch):
+    monkeypatch.setattr(balance, 'TOTAL_TIMEOUT_SECONDS', 0.2)
+
+    async def never(req):
+        await asyncio.sleep(60)
+
+    async def go():
+        async with client_for(never) as c:
+            return await fetch_balance(CFG, c)
+    t0 = time.monotonic()
+    assert run(go()) == FAIL
+    assert time.monotonic() - t0 < 5
