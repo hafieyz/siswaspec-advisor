@@ -26,6 +26,10 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 | `advisor/llm.py` | OpenAI-compatible streaming client with failover |
 | `advisor/limits.py` | Per-IP limit, daily spending cap, anonymous counters |
 | `advisor/prompts.py` | System prompt and tool definitions |
+| `advisor/peers.py` | Peer summary: cleans free-text course names so variants group, counts each group |
+| `advisor/language.py` | Which language the student writes in (`ms`, `en`, `unclear`), for the reply language and the evals |
+| `advisor/copy_rules.py` | House style checks for what students read (no dashes, "RM 3,999" prices), used by the evals |
+| `advisor/config.py` | Settings from environment variables, read once at startup |
 
 ### What protects students (enforced in code, not the prompt)
 
@@ -113,7 +117,7 @@ Visitor IPs are never logged: the uvicorn access log keeps the method, path and 
 
 ## Deploy (Railway)
 
-1. Run the migration once against the SiswaSpecs Postgres, as the owner:
+1. Run the migrations once against the SiswaSpecs Postgres, as the owner (the second, `2026-12-04_advisor_event_counts.sql`, is under Usage counts):
    ```bash
    psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v advisor_password='<strong password>' -f migrations/2026-12-03_advisor_tables.sql
    ```
@@ -233,13 +237,15 @@ python -m pytest -q          # deterministic: fake model at the ChatModel bounda
 ```
 
 ```bash
-PRIMARY_API_KEY=... python -m evals.run_evals    # 34 real-model cases
+PRIMARY_API_KEY=... python -m evals.run_evals    # 50 real-model cases
 ```
 
 The evals also hold the house style for what students read (the reply and
 each card's reason): no dashes, and prices written like the site's cards,
 "RM 3,999" (`advisor/copy_rules.py`). A miss is a hard failure; nothing
-rewrites the model's text.
+rewrites the model's text. Softer checks (reported, not failing) cover
+things like asking a question when the course or budget is missing, and
+keeping the reply short when laptop cards are shown (`max_reply_chars`).
 
 CI runs the tests on every push and PR. On `main` and on demand it also runs
 the evals against the primary and backup models, using the repository secrets
