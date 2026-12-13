@@ -20,6 +20,7 @@ import contextlib
 import json
 import logging
 import re
+import time
 from typing import Optional
 
 import httpx
@@ -38,6 +39,19 @@ from .llm import ChatModel, build_model
 from .prompts import PREFERENCES
 
 log = logging.getLogger('advisor')
+
+
+def rejected_origin_group(origin: Optional[str]) -> str:
+    """Fixed diagnostic groups only. Never use these for authorization."""
+    if not origin or origin == 'null':
+        return 'missing'
+    if origin in ('https://siswaspecs.com', 'https://www.siswaspecs.com', 'https://siswaspec.netlify.app'):
+        return 'production'
+    if re.fullmatch(r'https://[a-z0-9-]+--siswaspec\.netlify\.app', origin):
+        return 'preview'
+    if re.fullmatch(r'https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?', origin):
+        return 'local'
+    return 'other'
 
 
 # Keep visitor IPs out of the logs: uvicorn's access line starts with the
@@ -216,6 +230,11 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
     event_limiter = EventRateLimiter(settings.events_per_ip_per_window, settings.event_window_seconds)
     view_limiter = EventRateLimiter(settings.events_per_ip_per_window, settings.event_window_seconds)
 
+    # Keep only bounded, process-local counts. Log at most once per minute
+    # even during a burst of rejected requests.
+    rejected_counts = {}
+    next_report = 0.0
+
     @app.post('/event')
     async def event(request: Request):
         """Count one allowlisted event for today. Nothing else is kept: no IP,
@@ -227,7 +246,15 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
         checked here instead of relying on CORS, and a visitor over the rate
         limit still gets 204 (their extra events are just not counted).
         """
-        if request.headers.get('origin') not in settings.allowed_origins:
+        nonlocal next_report
+        origin = request.headers.get('origin')
+        if origin not in settings.allowed_origins:
+            group = rejected_origin_group(origin)
+            rejected_counts[group] = rejected_counts.get(group, 0) + 1
+            now = time.monotonic()
+            if now >= next_report:
+                log.info('Rejected event origins since startup: %s', dict(rejected_counts))
+                next_report = now + 60
             return Response(status_code=403)
         body = await request.body()
         if len(body) > MAX_EVENT_BODY:
