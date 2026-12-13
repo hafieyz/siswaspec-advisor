@@ -21,6 +21,7 @@ import json
 import logging
 from typing import Optional
 
+import httpx
 from ag_ui.core import RunAgentInput, RunErrorEvent, RunStartedEvent
 from ag_ui.encoder import EventEncoder
 from fastapi import FastAPI, Request
@@ -28,6 +29,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .agent import MAX_BUDGET, MIN_BUDGET, RunRejected, RunState, quick_match, run_agent, sanitize_history
+from .balance import BalanceCheck
 from .catalog import Catalog, http_fetcher
 from .config import Settings, load_settings
 from .limits import DailyPurge, EventRateLimiter, Limits, MemoryLimits, PostgresLimits, hash_ip
@@ -164,18 +166,25 @@ def create_app(settings: Optional[Settings] = None, catalog: Optional[Catalog] =
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         task = None
+        check = None
         if refresh_in_background:
             purge = DailyPurge(limits)
+            # One shared HTTP client, closed on shutdown.
+            check = BalanceCheck(limits, settings.primary, settings.daily_cap_usd,
+                                 client_factory=httpx.AsyncClient)
 
             async def loop():
                 while True:
                     await catalog.ensure_fresh()
                     await purge.run_if_due()
+                    await check.run_if_due()
                     await asyncio.sleep(60)
             task = asyncio.create_task(loop())
         yield
         if task:
             task.cancel()
+        if check:
+            await check.aclose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     # Starlette runs the last-added middleware first. BodyCap goes in before
