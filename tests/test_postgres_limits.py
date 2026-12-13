@@ -12,7 +12,8 @@ from advisor.limits import PostgresLimits
 DSN = os.environ.get('ADVISOR_TEST_DSN')
 # The advisor role may not delete counters, so the owner cleans up between tests.
 OWNER_DSN = os.environ.get('ADVISOR_TEST_OWNER_DSN')
-pytestmark = pytest.mark.skipif(not DSN, reason='ADVISOR_TEST_DSN not set')
+pytestmark = pytest.mark.skipif(not (DSN and OWNER_DSN),
+                                reason='ADVISOR_TEST_DSN and ADVISOR_TEST_OWNER_DSN must both be set')
 
 TODAY = date(2026, 12, 13)
 
@@ -20,6 +21,8 @@ TODAY = date(2026, 12, 13)
 @pytest.fixture
 def limits():
     import psycopg
+    # Only a local unix-socket server (as dev/test-pg.sh builds), never a remote one.
+    assert 'host=/' in DSN and 'host=/' in OWNER_DSN, 'test DSNs must use a unix socket path (host=/...)'
     with psycopg.connect(OWNER_DSN, autocommit=True) as conn:
         conn.execute('delete from advisor_balance')
         conn.execute('delete from advisor_counters')
