@@ -378,6 +378,12 @@ class Catalog:
             if not data.listings:
                 log.warning('catalog refresh returned no listings, keeping last good copy')
                 return
+            # The API can time out on its own (2026-12-14): without course
+            # requirements the advisor is not ready, so never swap a working
+            # copy for one, and leave nothing stored so the next call retries.
+            if not data.requirements:
+                log.warning('catalog refresh returned no course requirements, keeping last good copy')
+                return
             self._data = data
             self._loaded_at = time.monotonic()
             log.info('catalog loaded: %d listings (%d usable), %d reviews, %d categories',
