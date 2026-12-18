@@ -36,3 +36,54 @@ def test_defaults_point_at_siswaspecs_com(monkeypatch):
     s = load_settings()
     assert s.site_base == NEW
     assert s.allowed_origins == [NEW, 'https://www.siswaspecs.com', OLD]
+
+
+def test_refresh_protects_last_good_data_but_never_expired_prices():
+    from dataclasses import replace
+    from datetime import datetime, timedelta, timezone
+    from advisor.catalog import Catalog
+    from conftest import catalog_data
+
+    async def run():
+        good = catalog_data()
+        source = good
+
+        async def fetch():
+            return source
+
+        catalog = Catalog(fetch)
+        await catalog.refresh()
+        stamp = catalog.last_success
+        assert stamp and catalog.ready and not catalog.degraded
+        for source in (replace(good, requirements={}), replace(good, requirements={'CS': good.requirements['CS']}),
+                       replace(good, listings={k: replace(x, cpu=None) for k, x in good.listings.items()})):
+            await catalog.refresh()
+            assert catalog.ready and catalog.degraded and catalog.data is good
+            assert catalog.last_success == stamp
+        catalog._expire(datetime.now(timezone.utc) + timedelta(hours=49))
+        assert not catalog.ready and not catalog.data.listings
+        source = good
+        await catalog.refresh()
+        assert catalog.ready and not catalog.degraded
+
+    asyncio.run(run())
+
+
+def test_cache_duration_respects_next_price_expiry():
+    from dataclasses import replace
+    from datetime import datetime, timedelta, timezone
+    from advisor.catalog import Catalog
+    from conftest import catalog_data
+
+    async def fetch():
+        data = catalog_data()
+        key = next(iter(data.listings))
+        data.listings[key] = replace(data.listings[key], expires_at=datetime.now(timezone.utc) + timedelta(seconds=25))
+        return data
+
+    catalog = Catalog(fetch)
+    asyncio.run(catalog.refresh())
+    assert 0 < catalog.cache_seconds() <= 25
+    catalog._expire(datetime.now(timezone.utc) + timedelta(seconds=30))
+    assert catalog.ready and catalog.degraded
+    assert len(catalog.data.listings) == len(catalog_data().listings) - 1
