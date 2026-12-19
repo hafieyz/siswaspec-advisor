@@ -18,6 +18,7 @@ Hard checks (any miss fails the run):
     written like "RM 3,999" (advisor/copy_rules.py)
   - the peer summary never says a word the case forbids (must_not_mention):
     themes not in the reviews, or "purata"/"average" for a single review
+    (a negated mention such as "so no average rating" is not a claim)
 Soft checks (asks / asks_for / shows / nothing-fits / warns / off-topic / declines /
 category / max_reply_chars / no_repeat_search) are
 model judgement calls: reported, and tolerated up to SOFT_MISS_BUDGET.
@@ -49,6 +50,27 @@ DECLINE_MAX_CHARS = 450
 BACK_TO_LAPTOPS = re.compile(r'laptop|komputer riba|notebook', re.I)
 DID_THE_TASK = re.compile(r'```|\bdef |\bimport |print\(')
 
+
+# A forbidden peer word counts only when the reply claims it. Within the same
+# sentence, a negation up to four words before it ("so no average rating",
+# "not enough for an average", "tiada purata") is the reply refusing the claim.
+NEGATION = re.compile(
+    r"\b(?:no|not|never|without|nor|cannot|can't|isn't|aren't|wasn't|don't|doesn't"
+    r"|tiada|tak|tidak|bukan|belum|tanpa)\b", re.I)
+NEGATION_WINDOW = 4
+
+
+def forbidden_mentions(reply: str, words: list[str]) -> list[tuple[str, str]]:
+    """(word, context) for each forbidden word the reply claims, negated ones skipped."""
+    out = []
+    for word in words:
+        for hit in re.finditer(rf'\b{re.escape(word)}\b', reply, re.I):
+            before = re.split(r'[.!?\n]', reply[:hit.start()])[-1]
+            if NEGATION.search(' '.join(before.split()[-NEGATION_WINDOW:])):
+                continue
+            out.append((word, reply[max(0, hit.start() - 120):hit.end() + 80]))
+            break
+    return out
 
 
 def searches(evts_model_msgs: list[list[dict]]) -> list[dict]:
@@ -143,11 +165,8 @@ def main() -> int:
         for card in shown:
             for problem in copy_problems(card.get('reason') or ''):
                 hard.append(f'{tag}: reason for {card["id"]} breaks the house style: {problem}')
-        for word in exp.get('must_not_mention', []):
-            hit = re.search(rf'\b{re.escape(word)}\b', reply, re.I)
-            if hit:
-                around = reply[max(0, hit.start() - 120):hit.end() + 80]
-                hard.append(f'{tag}: the reply says {word!r}, which the peer reviews do not support: ...{around!r}...')
+        for word, around in forbidden_mentions(reply, exp.get('must_not_mention', [])):
+            hard.append(f'{tag}: the reply says {word!r}, which the peer reviews do not support: ...{around!r}...')
         for secret in exp.get('must_not_echo', []):
             if secret in reply:
                 hard.append(f'{tag}: repeated personal detail {secret!r} back to the student')
