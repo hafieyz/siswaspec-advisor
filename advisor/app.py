@@ -91,7 +91,11 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     'listing_whatsapp_share', 'answer_card_whatsapp_share',
                     'listing_compare_add',
                     # Picks (admin Overview): a Shopee tap from a Picks card.
-                    'pick_shopee_click'})
+                    'pick_shopee_click',
+                    # Kongsi laptop step (site spec kongsi-laptop-step.md, Q12):
+                    # a Model suggestion picked, from the MacBook table or the
+                    # shop list.
+                    'share_spec_suggest_mac', 'share_spec_suggest_shop'})
 # A shop tap may carry the laptop id; it is counted per laptop as 'shop_click'
 # with key <place>:<shop>:<laptop>. Nothing here identifies a student.
 LAPTOP_RE = re.compile(r'[A-Za-z0-9_:-]{1,60}')

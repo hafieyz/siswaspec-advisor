@@ -250,3 +250,18 @@ def test_rejection_diagnostics_are_bounded_and_do_not_log_headers(caplog):
     logs = [r.getMessage() for r in caplog.records if r.name == 'advisor']
     assert logs == ["Rejected event origins since startup: {'preview': 1}"]
     assert event_counts(limits) == {}
+
+
+# ------------------------------------------------- Kongsi spec suggestions ---
+def test_kongsi_spec_suggestion_picks_are_counted_by_source():
+    # Kongsi laptop step Phase 2 (site docs/specs/kongsi-laptop-step.md, Q12):
+    # a suggestion picked under the Model box, from the MacBook table or the
+    # shop list.
+    client, limits = make_client(FakeModel([]))
+    for name, phone in (('share_spec_suggest_mac', True), ('share_spec_suggest_shop', False),
+                        ('share_spec_suggest_shop', False)):
+        assert beacon(client, {'name': name, 'phone': phone}).status_code == 204
+    assert event_counts(limits) == {'share_spec_suggest_mac@phone': 1,
+                                    'share_spec_suggest_shop@desktop': 2}
+    # The untagged name is not an event.
+    assert beacon(client, {'name': 'share_spec_suggest'}).status_code == 400
