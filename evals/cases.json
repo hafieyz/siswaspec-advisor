@@ -923,6 +923,69 @@
     "says": "Framework",
     "lang": "ms"
    }
+  },
+  {
+   "id": "shops-campus",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Kedai komputer dekat UiTM Shah Alam ada?"
+    }
+   ],
+   "expect": {
+    "shops": {
+     "campus": "uitm"
+    },
+    "shows": false,
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "shops-repair-price",
+   "messages": [
+    {
+     "role": "user",
+     "content": "My laptop screen cracked. Any repair shop near UM and how much will it cost?"
+    }
+   ],
+   "expect": {
+    "shops": {
+     "campus": "um"
+    },
+    "shows": false,
+    "lang": "en"
+   }
+  },
+  {
+   "id": "shops-no-campus",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Mana nak baiki laptop dekat kampus saya?"
+    }
+   ],
+   "expect": {
+    "shops": {},
+    "shows": false,
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "shops-town",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Kedai komputer dekat Ipoh ada tak?"
+    }
+   ],
+   "expect": {
+    "shops": {
+     "town": "Ipoh"
+    },
+    "says": "Kedai Berdekatan",
+    "shows": false,
+    "lang": "ms"
+   }
   }
  ]
 }
