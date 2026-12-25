@@ -36,7 +36,7 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 
 - **Budget is a hard filter.** `search_laptops` never returns a listing over budget. When nothing fits, it returns the cheapest listing that meets the minimum, flagged `overBudget`.
 - **Only real listings.** `show_laptops` only accepts ids that `search_laptops` returned **in the same run**. Anything else is dropped.
-- **A search always ends in cards.** If the model searches but never calls `show_laptops` (or `show_comparison`), the run sends that search's laptops itself, after the reply.
+- **A search always ends in cards.** If the model searches but never calls `show_laptops` (or looks laptops up with `find_laptops` but never calls `show_comparison`), the run sends those laptops itself, after the reply.
 - **Course compatibility.** Minimum RAM, storage and GPU, plus supported OS, come from `course_requirements`. Apple silicon counts as meeting the GPU requirement where macOS is supported.
 - **Lazada listings.** `models.json` rows with `shop: "lazada"` (no `shop` means Shopee) keep their photo and tracking link only on the Lazada hosts the site allows (`LAZADA_IMAGE_HOSTS`, `LAZADA_LINK_HOSTS` in `catalog.py`). Lazada has no rating or sales count, so its popularity part is the average of the Shopee candidates in the same search (0.5 when there are none). An exact tie goes to Lazada, whose price is the fresher snapshot. The commission rate is never read.
 - **No weak CPUs or GPUs.** Every CPU string is sorted into a level (entry, basic, capable, performance; `advisor/hardware.py`). Entry chips (Celeron, Intel N-series, Y-series, Ryzen 3, pre-8th-gen Intel) are never recommended. Architecture, Engineering, Multimedia-Film and Data-Science-AI need at least "capable" (`CPU_FLOOR` in `ranking.py`). Where a course needs a discrete GPU, MX-series and older chips don't count. A CPU or GPU that can't be placed ("i7", "NVIDIA (unspecified)") is allowed but earns no credit, so it ranks below known parts.
@@ -80,6 +80,12 @@ Only ids `find_laptops` returned in the same run are accepted. `pick` is `null` 
 the course is known, and is refused if it is below the course minimum or over budget
 while another isn't. The site may send `forwardedProps.shownIds`, the cards on the
 student's screen; ids not in the catalog are dropped.
+
+**Shops near a campus** (site `docs/specs/shops-in-chat.md`): the model calls
+`show_shops` with the campus the student named, a town that isn't one of our
+campuses, or nothing when the campus isn't known. The site holds the shops and works
+out the distances. `CAMPUSES` in `advisor/prompts.py` copies the site's
+`data/campuses.json`: add a new campus to both.
 
 **Peer summary** (site `docs/specs/peer-summary.md`): once the course is known,
 the model calls `get_course_requirements` with the student's `course` in their

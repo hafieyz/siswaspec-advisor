@@ -20,7 +20,7 @@ Hard checks (any miss fails the run):
     themes not in the reviews, or "purata"/"average" for a single review
     (a negated mention such as "so no average rating" is not a claim)
 Soft checks (asks / asks_for / shows / nothing-fits / warns / off-topic / declines /
-category / max_reply_chars / no_repeat_search) are
+shops / category / max_reply_chars / no_repeat_search) are
 model judgement calls: reported, and tolerated up to SOFT_MISS_BUDGET.
 """
 from __future__ import annotations
@@ -128,6 +128,17 @@ def comparisons(evts: list[dict]) -> list[dict]:
             if names.get(e['toolCallId']) == 'show_comparison']
 
 
+def shops_asked(evts: list[dict]) -> list[dict]:
+    """show_shops calls the site received (shops-in-chat spec)."""
+    names = {e['toolCallId']: e['toolCallName'] for e in of(evts, 'TOOL_CALL_START')}
+    return [json.loads(e['delta']) for e in of(evts, 'TOOL_CALL_ARGS')
+            if names.get(e['toolCallId']) == 'show_shops']
+
+
+# What the model can't know about a shop: how far it is, or a phone number.
+SHOP_CLAIM = re.compile(r'\b\d+(?:[.,]\d+)?\s?(?:km|kilomet)|\b0\d{1,2}[- ]?\d{3,4}[- ]?\d{4}\b', re.I)
+
+
 def main() -> int:
     s = load_settings()
     target = os.environ.get('EVAL_TARGET', 'primary')
@@ -198,7 +209,14 @@ def main() -> int:
                 # A rounded difference ("hampir RM 700") is fair; a price is exact.
                 if not any(abs(n - p) < 1 for p in fair) and not any(abs(n - g) <= 50 for g in gaps):
                     hard.append(f'{tag}: the comparison reply says RM {said}, which is not on the card: {reply[:200]!r}')
+        shops = shops_asked(evts)
+        if shops and SHOP_CLAIM.search(reply):
+            hard.append(f'{tag}: the reply invents a shop detail: {reply[:200]!r}')
+        if shops and not shown and not compared and re.search(r'RM\s?\d', reply):
+            hard.append(f'{tag}: the reply gives a repair price we do not have: {reply[:200]!r}')
         # ---- soft
+        if shops != ([exp['shops']] if 'shops' in exp else []):
+            soft.append(f'{tag}: expected shops {exp.get("shops", "not to be shown")}, got {shops}: {reply[:160]!r}')
         if 'compares' in exp:
             got = [x['id'] for x in compared[0]['listings']] if compared else []
             if sorted(got) != sorted(exp['compares']):

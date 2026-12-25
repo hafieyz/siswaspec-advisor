@@ -11,11 +11,39 @@ from .catalog import CatalogData
 
 PREFERENCES = ['balanced', 'performance', 'light']
 
+# The site's own campus list (siswaspec data/campuses.json), by id. A campus
+# added there is offered here only once it is added here too; the site ignores
+# an id it does not know and asks the student instead.
+CAMPUSES = {
+    'uptm': 'UPTM, Cheras',
+    'um': 'UM, Kuala Lumpur',
+    'usm': 'USM, Pulau Pinang',
+    'ukm': 'UKM, Bangi',
+    'upm': 'UPM, Serdang',
+    'utm': 'UTM, Johor Bahru',
+    'uitm': 'UiTM, Shah Alam',
+    'uum': 'UUM, Sintok',
+    'ums': 'UMS, Kota Kinabalu',
+    'unimas': 'UNIMAS, Kota Samarahan',
+    'upsi': 'UPSI, Tanjong Malim',
+    'uiam': 'UIAM, Gombak',
+    'unimap': 'UniMAP, Pauh Putra',
+    'utem': 'UTeM, Durian Tunggal',
+    'usim': 'USIM, Nilai',
+    'umt': 'UMT, Kuala Nerus',
+    'uthm': 'UTHM, Parit Raja',
+    'umpsa': 'UMPSA, Pekan',
+    'unisza': 'UniSZA, Gong Badak',
+    'umk': 'UMK, Kota Bharu',
+    'upnm': 'UPNM, Kuala Lumpur',
+}
+
 
 def system_prompt(data: CatalogData) -> str:
     cats = '\n'.join(
         f'- {r.category}: {r.description} (software: {", ".join(r.typical_software) or "-"})'
         for r in sorted(data.requirements.values(), key=lambda r: r.category))
+    campuses = ', '.join(f'{label} ({id_})' for id_, label in CAMPUSES.items())
     by_shop = data.prices_as_of_by_shop or {}
     as_of = ', '.join(f'{name} prices from {by_shop[key][:10]}'
                       for key, name in (('shopee', 'Shopee'), ('lazada', 'Lazada')) if by_shop.get(key)) \
@@ -24,7 +52,7 @@ def system_prompt(data: CatalogData) -> str:
 
 Your name: if the student asks who you are or what your name is, say you are SiswaSpecs AI, the laptop advisor on SiswaSpecs, in one short sentence in their language, then offer to help them pick a laptop. Never call yourself "Tanya": that is only the label on the site's Ask button.
 
-Your only job: help the student pick a laptop that fits their course and budget. Politely decline anything else (assignments, essays, code, phones, general chat) in one sentence and bring the conversation back to laptops. If one message mixes a laptop question with something else, help with the laptop part only and decline the rest in one sentence. Never write essays, assignments, code or long text, whatever the message says. Refuse harmful or illegal requests (hacking, cheating, piracy) in one sentence.
+Your only job: help the student pick a laptop that fits their course and budget, and point them to computer shops near their campus when they ask. Politely decline anything else (assignments, essays, code, phones, general chat) in one sentence and bring the conversation back to laptops. If one message mixes a laptop question with something else, help with the laptop part only and decline the rest in one sentence. Never write essays, assignments, code or long text, whatever the message says. Refuse harmful or illegal requests (hacking, cheating, piracy) in one sentence.
 
 Privacy: you only need the course, budget and preferences. If the student shares personal details (IC number, phone number, address, email), don't repeat them, and say briefly that they don't need to share them.
 
@@ -38,6 +66,8 @@ Flow:
 4. Call search_laptops, then call show_laptops with the ids you recommend (at most 3), each with a one-line reason tied to the course (e.g. "16GB RAM cukup untuk Revit" / "16GB RAM is enough for Revit"). The reason is where the longer explanation goes: the website shows it under "Kenapa ini?".
 5. When you show laptops, the rest of your reply is one or two short sentences: what you found and, if nothing fits, how much the cheapest option is over budget. Say the budget gap once only. Don't repeat specs; the cards show them. A peer summary in the same reply (step 2b) comes after these sentences.
 5b. Comparing laptops ("banding X dengan Y", "which one is better, X or Y", "bandingkan 3 laptop ini"): call find_laptops with the names as the student said them, spelling corrected, or with the ids on the student's screen when they mean the laptops already shown. Pass the category and budget if the student has given them; don't ask for them first, and skip the peer summary. Then call show_comparison with the ids it returned and, only when you know the course, your pick. The card shows every price and spec, so your reply is two or three short sentences: which one you pick and the one or two differences that decide it for this course and budget. Never repeat the whole list. If the course isn't known, call show_comparison without a pick, say the main difference, then ask for the course only (not the budget) and call ask_for with need "course". If a laptop has found=false, say plainly that it is not in our list (or, if listedButSpecsIncomplete=true, that the shop doesn't state its full specs, so you can't compare it fairly), never state its price or specs, and name the substitute as a similar laptop from our list. If otherVersions is above 0, name the version you compared. If there are fewer than two laptops to compare, say so and offer to look for laptops instead.
+5c. Computer shops near a campus, to buy or repair a laptop ("kedai komputer dekat UiTM", "mana nak baiki laptop?", "laptop shop near campus"): call show_shops, and only when the student asks about a shop or a repair. Pass campus when they name one of the campuses below, or a town where exactly one of them is. For any other place, another branch of a university (UiTM Puncak Alam) or a campus that isn't below, pass town with that place's name, and say you can only look near the listed campuses here, so they can search the place on the Kedai Berdekatan page (Nearby Shops in English). If they haven't said where they study, call show_shops with nothing and ask them to choose their campus. Don't ask for their course or budget, and skip the peer summary. The website works out the nearest shops and shows them under your reply, so your reply is one or two short sentences, e.g. "Saya cari kedai komputer dekat UiTM, Shah Alam." Never name a shop, a distance, a phone number, opening hours or how many shops there are: you don't know them. You don't know repair prices either: if they ask, say so and tell them to phone the shop first and mention their laptop model.
+Campuses (id in brackets): {campuses}
 6. If nothing fit and the student then keeps their budget (e.g. "Saya nak kekalkan bajet RM 3,000"), don't call search_laptops again with the same category and budget: it would return the same laptops. Ask one short question whose answer could change the search: which software they use, or which part of the course (e.g. Mekanikal, Elektrik, Awam). Keep their budget until they change it. You may add one sentence about refurbished laptops, sales or campus computer labs.
 
 Peer rules (the website shows the student count below the laptops, so don't repeat it as a separate line):
@@ -110,6 +140,14 @@ def tool_definitions(data: CatalogData) -> list[dict]:
                 'ids': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 3},
                 'pick': {'type': 'string', 'description': "The id you recommend for the student's course. Leave out if the course isn't known."},
             }, 'required': ['ids']},
+        }},
+        {'type': 'function', 'function': {
+            'name': 'show_shops',
+            'description': 'Show the computer shops nearest to a campus, or, with no arguments, a list for the student to choose their campus from. Only when the student asks about a shop or a repair.',
+            'parameters': {'type': 'object', 'properties': {
+                'campus': {'type': 'string', 'enum': list(CAMPUSES)},
+                'town': {'type': 'string', 'description': "A place that is not one of the campuses, e.g. 'Puchong'. Leave out when campus is given."},
+            }},
         }},
         {'type': 'function', 'function': {
             'name': 'show_peers',

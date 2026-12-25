@@ -29,7 +29,7 @@ from . import compare, hardware, peers, ranking
 from .catalog import CatalogData, Listing
 from .llm import ChatModel, Interrupted, ModelUnavailable, TextDelta, ToolCalls, Usage, parse_args
 from .language import REPLY_NOTE, page_language, student_language
-from .prompts import PREFERENCES, system_prompt, tool_definitions
+from .prompts import CAMPUSES, PREFERENCES, system_prompt, tool_definitions
 
 log = logging.getLogger('advisor.agent')
 
@@ -100,6 +100,7 @@ class RunState:
     # find_laptops in this run, and the course and budget it was asked with.
     comparable: dict[str, dict] = field(default_factory=dict)
     compare_for: dict = field(default_factory=dict)
+    last_compared: list[str] = field(default_factory=list)  # ids the last find_laptops gave
     shown: list[str] = field(default_factory=list)
     categories_asked: set[str] = field(default_factory=set)
     # The peer group show_peers showed: {'category', 'key', 'label'}; card
@@ -295,6 +296,8 @@ def tool_find_laptops(state: RunState, args: dict) -> dict:
                         'substitute': row(f.substitute, f.asked[:compare.MAX_NAME_CHARS]) if f.substitute else None})
     if not out:
         return {'error': 'none of these ids are in the list; use the names instead'}
+    found = [r if r['found'] else r['substitute'] for r in out]
+    state.last_compared = list(dict.fromkeys(r['id'] for r in found if r))
     return {**state.compare_for, 'laptops': out}
 
 
@@ -324,6 +327,24 @@ def frontend_show_comparison(state: RunState, args: dict) -> tuple[Optional[dict
                       'levels': compare.levels(c['listing']), 'substituteFor': c['substitute_for']})
     return ({'listings': cards, 'pick': pick, 'pricesAsOf': state.data.prices_as_of,
              'pricesAsOfByShop': state.data.prices_as_of_by_shop, **state.compare_for}, result)
+
+
+MAX_TOWN_CHARS = 40
+
+
+def frontend_show_shops(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
+    """Shops near a campus. The model only says which campus; the site holds the
+    shops and works out the distances, so neither can be invented here. An
+    empty payload asks the student to choose their campus."""
+    campus = args.get('campus') if isinstance(args.get('campus'), str) else None
+    if campus in CAMPUSES:
+        return {'campus': campus}, {'shown': CAMPUSES[campus], 'note':
+                'The website shows the nearest shops under your reply. You do not know their names, distance or number, so say none of these.'}
+    town = ' '.join(args['town'].split())[:MAX_TOWN_CHARS].strip() if isinstance(args.get('town'), str) else ''
+    if town:
+        return {'town': town}, {'shown': 'a button to search this place on the Kedai Berdekatan page', 'note':
+                'Say you can only look near the listed campuses here, and that they can search the place on that page.'}
+    return {}, {'shown': 'a list to choose a campus from', 'note': 'Ask the student to choose their campus.'}
 
 
 def frontend_add_to_compare(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
@@ -396,7 +417,8 @@ def quick_match(data: CatalogData, category: str, budget: float, preference: Opt
 
 SERVER_TOOLS = {'get_course_requirements': tool_get_course_requirements,
                 'search_laptops': tool_search_laptops, 'find_laptops': tool_find_laptops}
-CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'show_comparison': frontend_show_comparison, 'add_to_compare': frontend_add_to_compare,
+CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'show_comparison': frontend_show_comparison,
+                'show_shops': frontend_show_shops, 'add_to_compare': frontend_add_to_compare,
                 'ask_for': frontend_ask_for, 'show_peers': frontend_show_peers}
 # Step names the site may show while it waits (motion round spec, part B).
 # Only the name is streamed, never a tool's arguments or result.
@@ -485,13 +507,20 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
                     tool_result = {'error': f'unknown tool {c["name"]!r}'}
                 messages.append({'role': 'tool', 'tool_call_id': c['id'],
                                  'content': json.dumps(tool_result, ensure_ascii=False)})
-        # The model searched and wrote about the laptops but never showed them:
-        # the student still gets the cards, straight from that search.
-        if state.last_found and not state.shown:
-            log.info('showing the search results the model left out')
-            payload, _ = frontend_show_laptops(state, {'ids': state.last_found})
+        # The model looked laptops up and wrote about them but never showed them:
+        # the student still gets the comparison or the cards, straight from that
+        # lookup. No pick is marked, since the model did not send one.
+        missed = None
+        if not state.shown and len(state.last_compared) >= 2:
+            missed = 'show_comparison', {'ids': state.last_compared}
+        elif not state.shown and state.last_found:
+            missed = 'show_laptops', {'ids': state.last_found}
+        if missed:
+            name, args = missed
+            log.info('%s: showing what the model left out', name)
+            payload, _ = CLIENT_TOOLS[name](state, args)
             cid = f'call_{uuid.uuid4().hex[:12]}'
-            yield ToolCallStartEvent(tool_call_id=cid, tool_call_name='show_laptops', parent_message_id=msg_id)
+            yield ToolCallStartEvent(tool_call_id=cid, tool_call_name=name, parent_message_id=msg_id)
             yield ToolCallArgsEvent(tool_call_id=cid, delta=json.dumps(payload, ensure_ascii=False))
             yield ToolCallEndEvent(tool_call_id=cid)
         yield RunFinishedEvent(thread_id=tid, run_id=rid)
