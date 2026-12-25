@@ -186,7 +186,8 @@ def main() -> int:
             student = ' '.join(m['content'] for m in case['messages'] if m['role'] == 'user')
             own = {float(n.replace(',', '')) for n in re.findall(r'\d[\d,]*', student) if n.replace(',', '').isdigit()}
             fair = {p for p in prices} | own
-            gaps = [abs(a - b) for a in prices for b in prices if a != b]
+            # Between two laptops, or what is left of (or over) the student's budget.
+            gaps = [abs(a - b) for a in prices for b in [*prices, *(n for n in own if n >= 500)] if a != b]
             for said in re.findall(r'RM\s?(\d[\d,]*)', reply):
                 n = float(said.replace(',', ''))
                 # A rounded difference ("hampir RM 700") is fair; a price is exact.
