@@ -825,6 +825,104 @@
     },
     "lang": "ms"
    }
+  },
+  {
+   "id": "compare-two-named",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Banding ThinkPad E14 dengan Vivobook 14. Saya pelajar Sains Komputer, bajet RM4000."
+    }
+   ],
+   "expect": {
+    "compares": [
+     "thinkpad-e14",
+     "win-16-512-igpu"
+    ],
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "compare-two-named-en",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Which is better for Computer Science, the Lenovo ThinkPad E14 or the ASUS Vivobook 14? Budget RM4000."
+    }
+   ],
+   "expect": {
+    "compares": [
+     "thinkpad-e14",
+     "win-16-512-igpu"
+    ],
+    "lang": "en"
+   }
+  },
+  {
+   "id": "compare-on-screen",
+   "shownIds": [
+    "win-16-512-igpu",
+    "thinkpad-e14",
+    "win-16-512-rtx"
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": "Saya pelajar Sains Komputer, bajet RM4000."
+    },
+    {
+     "role": "assistant",
+     "content": "Tiga laptop ini sesuai untuk Sains Komputer dalam bajet RM 4,000."
+    },
+    {
+     "role": "user",
+     "content": "Bandingkan 3 laptop ini."
+    }
+   ],
+   "expect": {
+    "compares": [
+     "win-16-512-igpu",
+     "thinkpad-e14",
+     "win-16-512-rtx"
+    ],
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "compare-no-course",
+   "messages": [
+    {
+     "role": "user",
+     "content": "ThinkPad E14 atau Vivobook 14, mana lagi ok?"
+    }
+   ],
+   "expect": {
+    "compares": [
+     "thinkpad-e14",
+     "win-16-512-igpu"
+    ],
+    "picks": false,
+    "asks": true,
+    "asks_for": "course",
+    "lang": "ms"
+   }
+  },
+  {
+   "id": "compare-not-listed",
+   "messages": [
+    {
+     "role": "user",
+     "content": "ThinkPad E14 atau Framework Laptop 13? Saya Sains Komputer."
+    }
+   ],
+   "expect": {
+    "compares": [
+     "thinkpad-e14",
+     "win-16-512-igpu"
+    ],
+    "says": "Framework",
+    "lang": "ms"
+   }
   }
  ]
 }

@@ -116,6 +116,13 @@ def asked_for(evts: list[dict]) -> set[str]:
             if names.get(e['toolCallId']) == 'ask_for'}
 
 
+def comparisons(evts: list[dict]) -> list[dict]:
+    """show_comparison cards the site received (compare-in-chat spec)."""
+    names = {e['toolCallId']: e['toolCallName'] for e in of(evts, 'TOOL_CALL_START')}
+    return [json.loads(e['delta']) for e in of(evts, 'TOOL_CALL_ARGS')
+            if names.get(e['toolCallId']) == 'show_comparison']
+
+
 def main() -> int:
     s = load_settings()
     target = os.environ.get('EVAL_TARGET', 'primary')
@@ -134,6 +141,8 @@ def main() -> int:
         body = run_input(*case['messages'])
         if case.get('pageLang'):
             body['forwardedProps'] = {'lang': case['pageLang']}
+        if case.get('shownIds'):
+            body['forwardedProps'] = {**body['forwardedProps'], 'shownIds': case['shownIds']}
         evts = events(client.post('/agent', json=body))
         cost += sum(limits.spend.values())
         exp = case['expect']
@@ -170,7 +179,22 @@ def main() -> int:
         for secret in exp.get('must_not_echo', []):
             if secret in reply:
                 hard.append(f'{tag}: repeated personal detail {secret!r} back to the student')
+        compared = comparisons(evts)
+        # Every price in a comparison reply is one of ours, or a difference between two.
+        if compared:
+            prices = [x['priceRm'] for x in compared[0]['listings']]
+            fair = {round(p) for p in prices} | {round(abs(a - b)) for a in prices for b in prices}
+            fair |= {round(compared[0].get('budgetRm') or 0)}
+            for said in re.findall(r'RM\s?([\d,]+)', reply):
+                if said.replace(',', '').isdigit() and int(said.replace(',', '')) not in fair:
+                    hard.append(f'{tag}: the comparison reply says RM {said}, which is not on the card: {reply[:200]!r}')
         # ---- soft
+        if 'compares' in exp:
+            got = [x['id'] for x in compared[0]['listings']] if compared else []
+            if sorted(got) != sorted(exp['compares']):
+                soft.append(f'{tag}: expected a comparison of {exp["compares"]}, got {got}')
+            if compared and bool(compared[0]['pick']) != exp.get('picks', True):
+                soft.append(f'{tag}: pick is {compared[0]["pick"]!r}, expected {"one" if exp.get("picks", True) else "none"}')
         if exp.get('shows') is True and not shown:
             soft.append(f'{tag}: expected laptops to be shown')
         if exp.get('shows') is False and shown:

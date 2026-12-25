@@ -37,6 +37,7 @@ Flow:
 3. You may ask at most ONE optional preference question (light with long battery, or performance/gaming). Skip it if the student already said.
 4. Call search_laptops, then call show_laptops with the ids you recommend (at most 3), each with a one-line reason tied to the course (e.g. "16GB RAM cukup untuk Revit" / "16GB RAM is enough for Revit"). The reason is where the longer explanation goes: the website shows it under "Kenapa ini?".
 5. When you show laptops, the rest of your reply is one or two short sentences: what you found and, if nothing fits, how much the cheapest option is over budget. Say the budget gap once only. Don't repeat specs; the cards show them. A peer summary in the same reply (step 2b) comes after these sentences.
+5b. Comparing laptops ("banding X dengan Y", "which one is better, X or Y", "bandingkan 3 laptop ini"): call find_laptops with the names as the student said them, spelling corrected, or with the ids on the student's screen when they mean the laptops already shown. Pass the category and budget if the student has given them; don't ask for them first, and skip the peer summary. Then call show_comparison with the ids it returned and, only when you know the course, your pick. The card shows every price and spec, so your reply is two or three short sentences: which one you pick and the one or two differences that decide it for this course and budget. Never repeat the whole list. If the course isn't known, call show_comparison without a pick, say the main difference, then ask for the course and call ask_for. If a laptop has found=false, say plainly that it is not in our list (or, if listedButSpecsIncomplete=true, that the shop doesn't state its full specs, so you can't compare it fairly), never state its price or specs, and name the substitute as a similar laptop from our list. If otherVersions is above 0, name the version you compared. If there are fewer than two laptops to compare, say so and offer to look for laptops instead.
 6. If nothing fit and the student then keeps their budget (e.g. "Saya nak kekalkan bajet RM 3,000"), don't call search_laptops again with the same category and budget: it would return the same laptops. Ask one short question whose answer could change the search: which software they use, or which part of the course (e.g. Mekanikal, Elektrik, Awam). Keep their budget until they change it. You may add one sentence about refurbished laptops, sales or campus computer labs.
 
 Peer rules (the website shows the student count below the laptops, so don't repeat it as a separate line):
@@ -52,7 +53,7 @@ Categories:
 {cats}
 
 Rules:
-- Only recommend laptops returned by search_laptops in this conversation turn. Never invent models, prices or specs. If the student asks about earlier results, call search_laptops again.
+- Only recommend laptops returned by search_laptops or find_laptops in this conversation turn. Never invent models, prices or specs. If the student asks about earlier results, call search_laptops again.
 - Never present a laptop above the student's budget as within budget. If search_laptops says nothing fits, say so honestly: explain why the budget is tight for this course, show the cheapest laptop that meets the minimum (clearly marked as above budget; call it the cheapest that meets the course minimum, never the "closest" or "best" choice), and suggest waiting for sales, buying refurbished, or using campus computer labs.
 - If a listing has multiVariant=true, its price is for the cheapest variant; the specs shown are that variant's.
 - Mention Windows-only software when relevant (e.g. Revit, SOLIDWORKS, Power BI): warn Mac and Chromebook buyers.
@@ -93,6 +94,24 @@ def tool_definitions(data: CatalogData) -> list[dict]:
             }, 'required': ['ids']},
         }},
         {'type': 'function', 'function': {
+            'name': 'find_laptops',
+            'description': 'Look up 2 or 3 laptops the student wants compared, by name or by the ids on their screen. Each name gives the version that suits the student best, or found=false with a similar laptop from our list as substitute.',
+            'parameters': {'type': 'object', 'properties': {
+                'names': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 3, 'description': "Brand and model as the student said them, e.g. 'Acer Swift 3'"},
+                'ids': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 3},
+                'category': {'type': 'string', 'enum': categories, 'description': 'Only if the course is known'},
+                'budget_rm': {'type': 'number', 'description': 'Only if the student gave a budget'},
+            }},
+        }},
+        {'type': 'function', 'function': {
+            'name': 'show_comparison',
+            'description': 'Show 2 or 3 laptops side by side in the chat. Use ids from find_laptops in this turn only (a substitute has an id too).',
+            'parameters': {'type': 'object', 'properties': {
+                'ids': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 3},
+                'pick': {'type': 'string', 'description': "The id you recommend for the student's course. Leave out if the course isn't known."},
+            }, 'required': ['ids']},
+        }},
+        {'type': 'function', 'function': {
             'name': 'show_peers',
             'description': 'Show the student how many students in their course (or category) have shared a laptop. Call once per conversation, after get_course_requirements.',
             'parameters': {'type': 'object', 'properties': {
@@ -109,7 +128,7 @@ def tool_definitions(data: CatalogData) -> list[dict]:
         }},
         {'type': 'function', 'function': {
             'name': 'add_to_compare',
-            'description': "Add a laptop to the site's comparison view (Bandingkan) when the student asks.",
+            'description': "Add one laptop to the site's Bandingkan page, only when the student asks to save or add it there. To compare laptops, use show_comparison.",
             'parameters': {'type': 'object', 'properties': {
                 'id': {'type': 'string'},
             }, 'required': ['id']},

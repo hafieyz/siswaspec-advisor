@@ -25,7 +25,7 @@ from ag_ui.core import (
     StepFinishedEvent, StepStartedEvent, ToolCallArgsEvent, ToolCallEndEvent, ToolCallStartEvent,
 )
 
-from . import hardware, peers, ranking
+from . import compare, hardware, peers, ranking
 from .catalog import CatalogData, Listing
 from .llm import ChatModel, Interrupted, ModelUnavailable, TextDelta, ToolCalls, Usage, parse_args
 from .language import REPLY_NOTE, page_language, student_language
@@ -34,7 +34,7 @@ from .prompts import PREFERENCES, system_prompt, tool_definitions
 log = logging.getLogger('advisor.agent')
 
 SHOPEE_IMAGE_HOST = 'https://down-my.img.susercontent.com/file/'
-FRONTEND_TOOLS = {'show_laptops', 'add_to_compare', 'ask_for', 'show_peers'}
+FRONTEND_TOOLS = {'show_laptops', 'show_comparison', 'add_to_compare', 'ask_for', 'show_peers'}
 MAX_REASON_CHARS = 200
 MAX_ASSISTANT_CHARS = 2000
 MIN_BUDGET, MAX_BUDGET = 300, 50000
@@ -95,6 +95,10 @@ class RunState:
     # id -> {'over_budget': bool, 'scored': Scored} from search_laptops in this run
     allowed: dict[str, dict] = field(default_factory=dict)
     last_search: Optional[dict] = None
+    # id -> {'listing', 'over_budget', 'meets', 'substitute_for'} from
+    # find_laptops in this run, and the course and budget it was asked with.
+    comparable: dict[str, dict] = field(default_factory=dict)
+    compare_for: dict = field(default_factory=dict)
     shown: list[str] = field(default_factory=list)
     categories_asked: set[str] = field(default_factory=set)
     # The peer group show_peers showed: {'category', 'key', 'label'}; card
@@ -166,6 +170,16 @@ def _peer_badge(state: RunState, scored) -> Optional[dict]:
         return None
     g = state.peer_group if state.peer_group and state.peer_group['category'] == cat else {}
     return peers.badge(scored.reviews, cat, g.get('key'), g.get('label'))
+
+
+def shown_ids(forwarded_props, data: CatalogData) -> list[str]:
+    """forwardedProps.shownIds: the cards the student is looking at, so "compare
+    these" means those. Only ids in our own list pass, so no text gets in."""
+    ids = forwarded_props.get('shownIds') if isinstance(forwarded_props, dict) else None
+    if not isinstance(ids, list):
+        return []
+    known = [i for i in ids[:10] if isinstance(i, str) and i in data.listings and data.listings[i].usable]
+    return list(dict.fromkeys(known))[:compare.MAX_LAPTOPS]
 
 
 # ----------------------------------------------------------------- tools ----
@@ -247,6 +261,67 @@ def frontend_show_laptops(state: RunState, args: dict) -> tuple[Optional[dict], 
     return payload, {'shown': [c['id'] for c in cards], 'dropped': dropped}
 
 
+def tool_find_laptops(state: RunState, args: dict) -> dict:
+    """The laptops a student names, or has on screen, looked up in the catalog
+    (advisor/compare.py). What comes back is all show_comparison accepts."""
+    names, ids = ([v.strip() for v in args.get(k) if isinstance(v, str) and v.strip()][:compare.MAX_LAPTOPS]
+                  if isinstance(args.get(k), list) else [] for k in ('names', 'ids'))
+    if not names and not ids:
+        return {'error': 'give names (as the student said them) or ids (from the laptops on the screen)'}
+    req = state.data.requirements.get(args.get('category')) if isinstance(args.get('category'), str) else None
+    try:
+        budget = float(args.get('budget_rm'))
+        budget = budget if MIN_BUDGET <= budget <= MAX_BUDGET else None
+    except (TypeError, ValueError):
+        budget = None
+    state.compare_for = {'category': req.category if req else None, 'budgetRm': budget}
+
+    def row(x: Listing, substitute_for: Optional[str]) -> dict:
+        over = budget is not None and x.price_rm > budget
+        meets = ranking.passes_specs(x, req) if req else None
+        state.comparable[x.id] = {'listing': x, 'over_budget': over, 'meets': meets, 'substitute_for': substitute_for}
+        return {'id': x.id, 'name': x.display_name or x.name, 'shop': x.shop, 'priceRm': x.price_rm, 'specs': _specs(x),
+                'levels': compare.levels(x), 'meetsCourseMinimum': meets, 'overBudget': over}
+
+    out = []
+    for f in compare.find(state.data, names, ids, req, budget):
+        if f.listing:
+            out.append({'askedFor': f.asked, 'found': True, 'otherVersions': f.others, **row(f.listing, None)})
+        else:
+            out.append({'askedFor': f.asked, 'found': False, 'listedButSpecsIncomplete': f.incomplete,
+                        'substitute': row(f.substitute, f.asked[:compare.MAX_NAME_CHARS]) if f.substitute else None})
+    if not out:
+        return {'error': 'none of these ids are in the list; use the names instead'}
+    return {**state.compare_for, 'laptops': out}
+
+
+def frontend_show_comparison(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
+    """The comparison card. Every number on it comes from the catalog; the
+    model chooses the laptops (found in this run) and which one it picks."""
+    ids = list(dict.fromkeys(i for i in args.get('ids') if isinstance(i, str) and i in state.comparable)) \
+        if isinstance(args.get('ids'), list) else []
+    ids = ids[:compare.MAX_LAPTOPS]
+    if len(ids) < 2:
+        return None, {'error': 'needs 2 or 3 different ids that find_laptops returned in this turn; call it first'}
+    pick = args.get('pick') if args.get('pick') in ids else None
+    result = {'shown': ids}
+    if pick and not state.compare_for.get('category'):
+        pick = None
+        result['note'] = 'No pick is marked because the course is not known. Ask for the course, and say you can then pick one.'
+    if pick:
+        bad = lambda i: (not state.comparable[i]['meets'], state.comparable[i]['over_budget'])  # noqa: E731
+        better = [i for i in ids if bad(i) == (False, False)]
+        if better and pick not in better:
+            return None, {'error': f'pick is below the course minimum or over budget; pick one of {better} instead'}
+    cards = []
+    for i in ids:
+        c = state.comparable[i]
+        cards.append({**_card(state, c['listing'], over_budget=c['over_budget']),
+                      'levels': compare.levels(c['listing']), 'substituteFor': c['substitute_for']})
+    return ({'listings': cards, 'pick': pick, 'pricesAsOf': state.data.prices_as_of,
+             'pricesAsOfByShop': state.data.prices_as_of_by_shop, **state.compare_for}, result)
+
+
 def frontend_add_to_compare(state: RunState, args: dict) -> tuple[Optional[dict], dict]:
     lid = args.get('id')
     x = state.data.listings.get(lid) if isinstance(lid, str) else None
@@ -316,12 +391,13 @@ def quick_match(data: CatalogData, category: str, budget: float, preference: Opt
 
 
 SERVER_TOOLS = {'get_course_requirements': tool_get_course_requirements,
-                'search_laptops': tool_search_laptops}
-CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'add_to_compare': frontend_add_to_compare,
+                'search_laptops': tool_search_laptops, 'find_laptops': tool_find_laptops}
+CLIENT_TOOLS = {'show_laptops': frontend_show_laptops, 'show_comparison': frontend_show_comparison, 'add_to_compare': frontend_add_to_compare,
                 'ask_for': frontend_ask_for, 'show_peers': frontend_show_peers}
 # Step names the site may show while it waits (motion round spec, part B).
 # Only the name is streamed, never a tool's arguments or result.
-STEP_NAMES = {'get_course_requirements': 'course_requirements', 'search_laptops': 'search_laptops'}
+STEP_NAMES = {'get_course_requirements': 'course_requirements', 'search_laptops': 'search_laptops',
+              'find_laptops': 'search_laptops'}
 
 
 # ------------------------------------------------------------------- run ----
@@ -335,6 +411,10 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
     yield RunStartedEvent(thread_id=tid, run_id=rid)
 
     messages = [{'role': 'system', 'content': system_prompt(data)}] + history
+    on_screen = shown_ids(input_data.forwarded_props, data)
+    if on_screen:
+        messages.append({'role': 'system', 'content':
+                         'Laptops on the student\'s screen now, in this order (ids for find_laptops): ' + json.dumps(on_screen)})
     # The language rule lives in code, not only in the prompt: told just "reply
     # in the student's language", the model drifts into Malay because the
     # course notes and reviews it reads are Malay. A note placed after the
@@ -388,7 +468,7 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
                     yield StepStartedEvent(step_name=step)
                     tool_result = SERVER_TOOLS[c['name']](state, args)
                     yield StepFinishedEvent(step_name=step)
-                    searched_last_round = searched_last_round or c['name'] == 'search_laptops'
+                    searched_last_round = searched_last_round or step == 'search_laptops'
                 elif c['name'] in CLIENT_TOOLS:
                     payload, tool_result = CLIENT_TOOLS[c['name']](state, args)
                     if payload is not None:
