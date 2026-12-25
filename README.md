@@ -25,6 +25,7 @@ site (vanilla JS)  --POST /agent (AG-UI)-->  advisor  --> DeepSeek V4 Flash (bac
 | `advisor/catalog.py` | Loads and refreshes listings, specs, reviews, requirements |
 | `advisor/llm.py` | OpenAI-compatible streaming client with failover |
 | `advisor/limits.py` | Per-IP limit, daily spending cap, anonymous counters |
+| `advisor/compare.py` | Which listings a student means when they name laptops to compare |
 | `advisor/prompts.py` | System prompt and tool definitions |
 | `advisor/peers.py` | Peer summary: cleans free-text course names so variants group, counts each group |
 | `advisor/language.py` | Which language the student writes in (`ms`, `en`, `unclear`), for the reply language and the evals |
@@ -66,6 +67,18 @@ thinking orb shows it. When the model asks for the course or budget it also call
 `ask_for` with `need` = `course`, `budget` or `both`, and the site offers
 quick-reply chips (their text lives in the site). Older copies of the site ignore
 both.
+
+**Comparing laptops** (site `docs/specs/compare-in-chat.md`): for "banding X dengan
+Y" the model calls `find_laptops` with the names, and `advisor/compare.py` decides
+which listing each name stands for: the best fit for the course and budget, or the
+cheapest with full specs when they aren't known. A laptop we don't list comes back
+as not found, with a similar one from the list. `show_comparison` then sends the site
+`{listings, pick, category, budgetRm, pricesAsOf, pricesAsOfByShop}`, where each
+listing also has `levels` (`{cpu, gpu}`, or `null` when unknown) and `substituteFor`.
+Only ids `find_laptops` returned in the same run are accepted. `pick` is `null` until
+the course is known, and is refused if it is below the course minimum or over budget
+while another isn't. The site may send `forwardedProps.shownIds`, the cards on the
+student's screen; ids not in the catalog are dropped.
 
 **Peer summary** (site `docs/specs/peer-summary.md`): once the course is known,
 the model calls `get_course_requirements` with the student's `course` in their
