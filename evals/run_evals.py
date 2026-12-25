@@ -183,10 +183,14 @@ def main() -> int:
         # Every price in a comparison reply is one of ours, or a difference between two.
         if compared:
             prices = [x['priceRm'] for x in compared[0]['listings']]
-            fair = {round(p) for p in prices} | {round(abs(a - b)) for a in prices for b in prices}
-            fair |= {round(compared[0].get('budgetRm') or 0)}
-            for said in re.findall(r'RM\s?([\d,]+)', reply):
-                if said.replace(',', '').isdigit() and int(said.replace(',', '')) not in fair:
+            student = ' '.join(m['content'] for m in case['messages'] if m['role'] == 'user')
+            own = {float(n.replace(',', '')) for n in re.findall(r'\d[\d,]*', student) if n.replace(',', '').isdigit()}
+            fair = {p for p in prices} | own
+            gaps = [abs(a - b) for a in prices for b in prices if a != b]
+            for said in re.findall(r'RM\s?(\d[\d,]*)', reply):
+                n = float(said.replace(',', ''))
+                # A rounded difference ("hampir RM 700") is fair; a price is exact.
+                if not any(abs(n - p) < 1 for p in fair) and not any(abs(n - g) <= 50 for g in gaps):
                     hard.append(f'{tag}: the comparison reply says RM {said}, which is not on the card: {reply[:200]!r}')
         # ---- soft
         if 'compares' in exp:
