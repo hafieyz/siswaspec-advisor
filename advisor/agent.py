@@ -95,6 +95,7 @@ class RunState:
     # id -> {'over_budget': bool, 'scored': Scored} from search_laptops in this run
     allowed: dict[str, dict] = field(default_factory=dict)
     last_search: Optional[dict] = None
+    last_found: list[str] = field(default_factory=list)  # ids the last search offered
     # id -> {'listing', 'over_budget', 'meets', 'substitute_for'} from
     # find_laptops in this run, and the course and budget it was asked with.
     comparable: dict[str, dict] = field(default_factory=dict)
@@ -231,8 +232,10 @@ def tool_search_laptops(state: RunState, args: dict) -> dict:
     out = {'category': cat, 'budgetRm': budget, 'pricesAsOf': state.data.prices_as_of,
            'pricesAsOfByShop': state.data.prices_as_of_by_shop,
            'results': [row(s) for s in res.results], 'nothingFits': res.nothing_fits}
+    state.last_found = [r['id'] for r in out['results']]
     if res.nothing_fits:
         out['cheapestMeetingMinimum'] = row(res.cheapest_meeting_specs, True) if res.cheapest_meeting_specs else None
+        state.last_found = [out['cheapestMeetingMinimum']['id']] if out['cheapestMeetingMinimum'] else []
         out['note'] = 'Nothing meets the minimum within budget. Present cheapestMeetingMinimum as ABOVE budget.'
     return out
 
@@ -313,6 +316,7 @@ def frontend_show_comparison(state: RunState, args: dict) -> tuple[Optional[dict
         better = [i for i in ids if bad(i) == (False, False)]
         if better and pick not in better:
             return None, {'error': f'pick is below the course minimum or over budget; pick one of {better} instead'}
+    state.shown.extend(ids)
     cards = []
     for i in ids:
         c = state.comparable[i]
@@ -428,8 +432,9 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
     tools = tool_definitions(data)
     try:
         searched_last_round = False
+        msg_id: Optional[str] = None
         for _ in range(max_rounds):
-            msg_id: Optional[str] = None
+            msg_id = None
             text_parts: list[str] = []
             calls: list[dict] = []
             # After a search, the next model call writes the recommendation.
@@ -480,6 +485,15 @@ async def run_agent(input_data: RunAgentInput, data: CatalogData, model: ChatMod
                     tool_result = {'error': f'unknown tool {c["name"]!r}'}
                 messages.append({'role': 'tool', 'tool_call_id': c['id'],
                                  'content': json.dumps(tool_result, ensure_ascii=False)})
+        # The model searched and wrote about the laptops but never showed them:
+        # the student still gets the cards, straight from that search.
+        if state.last_found and not state.shown:
+            log.info('showing the search results the model left out')
+            payload, _ = frontend_show_laptops(state, {'ids': state.last_found})
+            cid = f'call_{uuid.uuid4().hex[:12]}'
+            yield ToolCallStartEvent(tool_call_id=cid, tool_call_name='show_laptops', parent_message_id=msg_id)
+            yield ToolCallArgsEvent(tool_call_id=cid, delta=json.dumps(payload, ensure_ascii=False))
+            yield ToolCallEndEvent(tool_call_id=cid)
         yield RunFinishedEvent(thread_id=tid, run_id=rid)
     except ModelUnavailable:
         yield RunErrorEvent(code='unavailable', message='The advisor is resting. Try Quick Match.')

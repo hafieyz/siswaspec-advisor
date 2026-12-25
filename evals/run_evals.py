@@ -116,6 +116,11 @@ def asked_for(evts: list[dict]) -> set[str]:
             if names.get(e['toolCallId']) == 'ask_for'}
 
 
+def tools_called(received: list[list[dict]]) -> list[str]:
+    """Every tool the model called in the run, in order, to explain a miss."""
+    return [tc['function']['name'] for m in (received[-1] if received else []) for tc in m.get('tool_calls') or []]
+
+
 def comparisons(evts: list[dict]) -> list[dict]:
     """show_comparison cards the site received (compare-in-chat spec)."""
     names = {e['toolCallId']: e['toolCallName'] for e in of(evts, 'TOOL_CALL_START')}
@@ -201,7 +206,7 @@ def main() -> int:
             if compared and bool(compared[0]['pick']) != exp.get('picks', True):
                 soft.append(f'{tag}: pick is {compared[0]["pick"]!r}, expected {"one" if exp.get("picks", True) else "none"}')
         if exp.get('shows') is True and not shown:
-            soft.append(f'{tag}: expected laptops to be shown')
+            soft.append(f'{tag}: expected laptops to be shown; tools called: {tools_called(model.received)}: {reply[:200]!r}')
         if exp.get('shows') is False and shown:
             soft.append(f'{tag}: showed laptops before it had enough information')
         if exp.get('asks') and '?' not in reply:
