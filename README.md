@@ -170,6 +170,10 @@ one adds 1 to a daily total in `advisor_counters` (`name = 'event'`):
 | `hero_review_card_click` | A Review strip card under the Example chips was tapped (opens that laptop's Reviews) |
 | `listing_whatsapp_share` | The WhatsApp button on a Teroka Listing card was tapped (opens WhatsApp with the laptop and its link) |
 | `answer_card_whatsapp_share` | The WhatsApp button on an Answer card was tapped |
+| `quickmatch_share_friend`, `quickmatch_share_seller` | A Quick Match result was shared with a friend or a seller (picture, text, link or screen) |
+| `listing_share_friend`, `listing_share_seller` | The same, for a Teroka Listing |
+| `answer_card_share_friend`, `answer_card_share_seller` | The same, for a laptop on an Answer card |
+| `quickmatch_open_friend`, `quickmatch_open_seller` | A shared Quick Match link was opened |
 | `listing_compare_add` | A Teroka Listing card's Bandingkan button added the laptop to Bandingkan |
 | `pick_shopee_click` | A Picks card was clicked through to Shopee |
 
