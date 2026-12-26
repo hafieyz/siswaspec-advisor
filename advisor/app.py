@@ -95,7 +95,14 @@ EVENTS = frozenset({'hero_prompt', 'card_shopee_click', 'quickmatch_completed', 
                     # Kongsi laptop step (site spec kongsi-laptop-step.md, Q12):
                     # a Model suggestion picked, from the MacBook table or the
                     # shop list.
-                    'share_spec_suggest_mac', 'share_spec_suggest_shop'})
+                    'share_spec_suggest_mac', 'share_spec_suggest_shop',
+                    # Share sheet (owner, 2026-12-26): a Quick Match result, a
+                    # Teroka Listing or an Answer card shared with a friend or a
+                    # seller, and a shared Quick Match link opened.
+                    'quickmatch_share_friend', 'quickmatch_share_seller',
+                    'listing_share_friend', 'listing_share_seller',
+                    'answer_card_share_friend', 'answer_card_share_seller',
+                    'quickmatch_open_friend', 'quickmatch_open_seller'})
 # A shop tap may carry the laptop id; it is counted per laptop as 'shop_click'
 # with key <place>:<shop>:<laptop>. Nothing here identifies a student.
 LAPTOP_RE = re.compile(r'[A-Za-z0-9_:-]{1,60}')

@@ -188,6 +188,19 @@ def test_whatsapp_share_and_listing_compare_taps_are_counted():
                                     'listing_compare_add@desktop': 1}
 
 
+
+def test_shares_to_a_friend_or_a_seller_are_counted():
+    # Share sheet (owner, 2026-12-26): who a match or laptop was shared with,
+    # and how often a shared Quick Match link was opened. Totals only.
+    client, limits = make_client(FakeModel([]))
+    names = [f'{place}_share_{to}' for place in ('quickmatch', 'listing', 'answer_card') for to in ('friend', 'seller')]
+    names += ['quickmatch_open_friend', 'quickmatch_open_seller']
+    for name in names:
+        assert beacon(client, {'name': name, 'phone': True}).status_code == 204
+    assert event_counts(limits) == {f'{name}@phone': 1 for name in names}
+    assert beacon(client, {'name': 'quickmatch_share'}).status_code == 400
+
+
 def shop_clicks(limits):
     return {key: n for (_, name, key), n in limits.counters.items() if name == 'shop_click'}
 
